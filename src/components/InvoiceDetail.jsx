@@ -1,3 +1,4 @@
+import { invoiceStatus } from '../invoiceMetrics';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
@@ -401,7 +402,7 @@ export default function InvoiceDetail({ darkMode = true, user }) {
                   onClick={(e) => { e.stopPropagation(); setShowStatusDropdown(!showStatusDropdown); }}
                   style={{ cursor: 'pointer' }}
                 >
-                  {getStatusBadge(invoice.status || 'draft')}
+                  {getStatusBadge(invoiceStatus(invoice))}
                 </div>
                 {showStatusDropdown && (
                   <div style={{
@@ -425,7 +426,7 @@ export default function InvoiceDetail({ darkMode = true, user }) {
                           display: 'block',
                           width: '100%',
                           padding: '10px 16px',
-                          background: invoice.status === status ? colors.bgInput : 'transparent',
+                          background: invoiceStatus(invoice) === status ? colors.bgInput : 'transparent',
                           border: 'none',
                           color: colors.text,
                           fontSize: '14px',

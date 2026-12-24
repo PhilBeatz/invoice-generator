@@ -1,25 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { overviewPeriod, invoiceAmounts, formatMoney } from '../invoiceMetrics';
+import { overviewPeriod, invoiceAmounts, formatMoney, invoiceStatus, isOutstanding } from '../invoiceMetrics';
 import { Link, useNavigate } from 'react-router-dom';
-import { fetchInvoices, fetchCustomers } from '../supabaseService';
+import { useDashboardRecords, loadDashboardSummary } from './useDashboardRecords';
+import DashboardLoadState from './DashboardLoadState';
 
 export default function DashboardOverview({ darkMode = true }) {
   const navigate = useNavigate();
   const [isMobile, setIsMobile] = useState(false);
-  const [invoices, setInvoices] = useState([]);
-  const [customers, setCustomers] = useState([]);
+  const { data, state, retry } = useDashboardRecords(loadDashboardSummary);
 
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth <= 768);
     checkMobile();
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
-  }, []);
-
-  // Load real data from Supabase
-  useEffect(() => {
-    fetchInvoices().then(data => setInvoices(data)).catch(e => console.error(e));
-    fetchCustomers().then(data => setCustomers(data)).catch(e => console.error(e));
   }, []);
 
   const colors = darkMode ? {
@@ -48,10 +42,14 @@ export default function DashboardOverview({ darkMode = true }) {
     orange: '#f97316',
   };
 
-  // Calculate real stats
+  if (state !== 'ready') return <DashboardLoadState state={state} retry={retry} label="your dashboard" />;
+  const [records, customers] = data;
+  const invoices = records.map(inv => ({ ...inv, status: invoiceStatus(inv) }));
+  const overdue = invoices.filter(inv => inv.status === 'overdue');
+
   const totalInvoices = invoices.length;
   const period = overviewPeriod(invoices);
-  const outstanding = invoices.filter(inv => ['pending', 'overdue', 'sent'].includes(inv.status));
+  const outstanding = invoices.filter(inv => isOutstanding(inv.status));
   const unpaidCount = outstanding.length;
   const totalCustomers = customers.length;
 
@@ -97,7 +95,6 @@ export default function DashboardOverview({ darkMode = true }) {
   };
 
   const quickActions = [
-    { label: 'Generate New Invoice', icon: '+', to: '/dashboard/create', highlight: true },
     { label: 'Manage Customers', icon: '👥', to: '/dashboard/customers', highlight: false },
     { label: 'Manage Products', icon: '📦', to: '/dashboard/products', highlight: false },
     { label: 'View Analytics', icon: '📈', to: '/dashboard/analytics', highlight: false },
@@ -136,14 +133,16 @@ export default function DashboardOverview({ darkMode = true }) {
   return (
     <div style={{ padding: isMobile ? '20px' : '24px', fontFamily: "'Inter', sans-serif" }}>
       {/* Header */}
-      <div style={{ marginBottom: '24px' }}>
-        <h1 style={{ fontSize: '22px', fontWeight: '600', color: colors.text, marginBottom: '4px' }}>
-          Dashboard
-        </h1>
-        <p style={{ fontSize: '14px', color: colors.textMuted }}>
-          Welcome back! Here's an overview of your business.
-        </p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+        <h1 style={{ fontSize: 22, color: colors.text, margin: 0 }}>Dashboard</h1>
+        <Link to="/dashboard/create" style={{ background: '#1d4ed8', color: 'white', padding: '10px 16px', borderRadius: 6, textDecoration: 'none', fontWeight: 600 }}>
+          Create invoice
+        </Link>
       </div>
+      {overdue.length > 0 && <Link to="/dashboard/invoices?status=overdue" style={{ ...cardStyle, display: 'block', color: colors.text, padding: 16, marginBottom: 16, textDecoration: 'none' }}>
+        <strong>{overdue.length} overdue {overdue.length === 1 ? 'invoice' : 'invoices'}</strong>
+        <div style={{ marginTop: 4 }}>{invoiceAmounts(overdue)} · View overdue invoices →</div>
+      </Link>}
 
       {/* Stat Cards */}
       <div style={{ 

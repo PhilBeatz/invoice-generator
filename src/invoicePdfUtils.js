@@ -281,27 +281,23 @@ export async function viewInvoicePDF(invoice, options = {}) {
 export async function downloadInvoicePDF(invoice, options = {}) {
   const html = await generateInvoiceHTML(invoice, options);
   const printFrame = document.createElement('iframe');
-  printFrame.style.position = 'fixed';
-  printFrame.style.right = '0';
-  printFrame.style.bottom = '0';
-  printFrame.style.width = '0';
-  printFrame.style.height = '0';
-  printFrame.style.border = 'none';
-  document.body.appendChild(printFrame);
-
-  const frameDoc = printFrame.contentWindow || printFrame.contentDocument;
-  const doc = frameDoc.document || frameDoc;
-  doc.open();
-  doc.write(html);
-  doc.close();
-
-  printFrame.onload = () => {
-    setTimeout(() => {
-      printFrame.contentWindow.focus();
-      printFrame.contentWindow.print();
-      setTimeout(() => {
-        document.body.removeChild(printFrame);
-      }, 1000);
-    }, 500);
-  };
+  printFrame.title = 'Printable invoice';
+  printFrame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+  printFrame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  await new Promise((resolve, reject) => {
+    printFrame.onload = () => {
+      printFrame.onload = null;
+      try {
+        printFrame.contentWindow.focus();
+        printFrame.contentWindow.print();
+        resolve();
+      } catch (error) {
+        reject(error);
+      } finally {
+        setTimeout(() => printFrame.remove(), 1000);
+      }
+    };
+    printFrame.srcdoc = html;
+    document.body.appendChild(printFrame);
+  });
 }

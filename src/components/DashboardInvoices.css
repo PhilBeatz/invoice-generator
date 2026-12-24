@@ -1,0 +1,36 @@
+.invoice-list-header,
+.invoice-list-row {
+  display: grid;
+  grid-template-columns: 40px 1.4fr 2fr 1.1fr 1fr 1.1fr 1.3fr 50px;
+  gap: 8px;
+  padding: 12px 20px;
+}
+.invoice-list-row { padding-block: 14px; }
+.invoice-list-row > * { min-width: 0; overflow-wrap: anywhere; }
+.invoice-due { display: none; }
+.invoice-issued, .invoice-created, .invoice-due { font-size: 13px; }
+.invoice-select-page span { display: none; }
+@media (max-width: 768px) {
+  .invoice-list-header { display: block; padding: 8px 12px; }
+  .invoice-list-header > div { display: none !important; }
+  .invoice-select-page, .invoice-select-page span { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+
+  .invoice-list-row {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "select number actions"
+      ". client amount"
+      ". status due";
+    gap: 8px;
+    padding: 12px;
+  }
+  .invoice-select { grid-area: select; }
+  .invoice-number { grid-area: number; }
+  .invoice-actions { grid-area: actions; justify-self: end; }
+  .invoice-actions > button { min-width: 44px; min-height: 44px; }
+  .invoice-client { grid-area: client; }
+  .invoice-amount { grid-area: amount; text-align: right; }
+  .invoice-status { grid-area: status; }
+  .invoice-due { grid-area: due; display: block; text-align: right; }
+  .invoice-created, .invoice-issued { display: none; }
+}
