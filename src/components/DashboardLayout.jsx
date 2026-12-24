@@ -162,7 +162,7 @@ export default function DashboardLayout({ darkMode = true, user }) {
               : hasAccess ? <DashboardOverview darkMode={darkMode} /> : <Navigate to="/dashboard/pricing" replace />
           } />
           <Route path="create" element={
-            <PaidRoute hasAccess={hasAccess} planLoaded={planLoaded} isOwnerUser={isOwnerUser} darkMode={darkMode}><InvoiceGenerator darkMode={darkMode} inDashboard={true} user={user} /></PaidRoute>
+            <PaidRoute hasAccess={hasAccess} planLoaded={planLoaded} isOwnerUser={isOwnerUser} darkMode={darkMode}><InvoiceGenerator key={location.search + user.id} darkMode={darkMode} inDashboard={true} user={user} /></PaidRoute>
           } />
           <Route path="analytics" element={
             <PaidRoute hasAccess={hasAccess} planLoaded={planLoaded} isOwnerUser={isOwnerUser} darkMode={darkMode}><DashboardAnalytics darkMode={darkMode} /></PaidRoute>

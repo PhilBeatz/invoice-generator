@@ -1,3 +1,4 @@
+import { TRIAL_DESCRIPTION } from '../planCatalog';
 import React, { useState, useEffect, useRef } from 'react';
 
 const sections = [
@@ -38,7 +39,7 @@ const sections = [
       { type: 'subtitle', text: 'Setting Up Your Account' },
       { type: 'paragraph', text: 'Getting started with Day One Tools is quick and easy. Follow these steps to set up your account and create your first invoice.' },
       { type: 'heading', text: 'Step 1: Create Your Account' },
-      { type: 'paragraph', text: 'Visit the Sign Up page and create your account with your email address. You\'ll receive a 7-day free trial with access to all features, including up to 25 invoices per month, 25 customers, and 5 email sends per month.' },
+      { type: 'paragraph', text: 'Create an account on the signup page. ' + TRIAL_DESCRIPTION },
       { type: 'heading', text: 'Step 2: Set Up Your Organization' },
       { type: 'paragraph', text: 'Navigate to Dashboard > Organization to configure your company details. Add your company name, logo, address, and contact information. This information will automatically appear on all your invoices.' },
       { type: 'heading', text: 'Step 3: Add Your Customers' },
@@ -75,7 +76,7 @@ const sections = [
       ]},
 
       { type: 'subheading', text: 'Line Items' },
-      { type: 'paragraph', text: 'Add as many line items as needed. Each item includes a description, quantity (or hours), and unit price (or rate). Totals are calculated automatically. You can add items from your product catalog using the "Add from catalog" button, or create temporary products on the fly.' },
+      { type: 'paragraph', text: 'Type a description and quantity or choose By the hour to enter a service, hours and hourly rate. Use Choose from saved products to reuse catalog items.' },
 
       { type: 'subheading', text: 'Invoice Number & Dates' },
       { type: 'list', items: [
@@ -95,7 +96,7 @@ const sections = [
       { type: 'paragraph', text: 'Each template adjusts the header, table styling, badge colors, and overall layout. Preview any template before selecting it using the template preview panel.' },
 
       { type: 'heading', text: 'PDF Download & Printing' },
-      { type: 'paragraph', text: 'Once your invoice is ready, use the "Download PDF" button to generate a high-quality PDF file of your invoice. The PDF includes all your business branding, line items, totals, and payment method details. You can also use the "Print" button to send the invoice directly to your printer via the browser\'s print dialog. Both options use the template you\'ve selected.' },
+      { type: 'paragraph', text: 'Choose Print / Save PDF in the invoice preview. In the browser print dialog, select a printer or Save as PDF.' },
 
       { type: 'heading', text: 'Live Preview' },
       { type: 'paragraph', text: 'The invoice generator includes a real-time live preview panel on the right side of the screen. As you fill in details, the preview updates instantly so you can see exactly how your final invoice will look. You can toggle the live preview on or off, or switch to a full-screen preview mode to inspect the invoice more closely before downloading or sending.' },
@@ -284,7 +285,7 @@ const sections = [
       { type: 'paragraph', text: 'Day One Tools offers flexible plans to fit your business needs.' },
       { type: 'heading', text: 'Available Plans' },
       { type: 'list', items: [
-        { bold: 'Free Trial (7 days):', text: '25 invoices/month, 25 customers, 5 email sends/month. Full access to all features.' },
+        { bold: 'Free Trial (7 days):', text: TRIAL_DESCRIPTION },
         { bold: 'Solo:', text: '100 invoices/month, 100 customers, 50 email sends/month. Ideal for freelancers and solo entrepreneurs.' },
         { bold: 'Pro:', text: '1,000 invoices/month, 2,000 customers, unlimited payment methods. Perfect for growing businesses.' },
       ]},

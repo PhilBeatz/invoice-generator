@@ -567,10 +567,10 @@ export default function InvoiceDetail({ darkMode = true, user }) {
                 color: colors.textMuted,
                 textTransform: 'uppercase',
               }}>
-                <div>Product</div>
+                <div>{invoice.invoiceMode === 'hours' ? 'Service' : 'Product'}</div>
                 <div>Model</div>
-                <div style={{ textAlign: 'right' }}>Price</div>
-                <div style={{ textAlign: 'right' }}>Quantity</div>
+                <div style={{ textAlign: 'right' }}>{invoice.invoiceMode === 'hours' ? 'Rate' : 'Price'}</div>
+                <div style={{ textAlign: 'right' }}>{invoice.invoiceMode === 'hours' ? 'Hours' : 'Quantity'}</div>
                 <div style={{ textAlign: 'right' }}>Total</div>
               </div>
 
@@ -589,10 +589,10 @@ export default function InvoiceDetail({ darkMode = true, user }) {
                   }}
                 >
                   <div>{item.description || item.name || '—'}</div>
-                  <div style={{ color: colors.textMuted }}>{item.model || '—'}</div>
-                  <div style={{ textAlign: 'right' }}>{formatCurrency(item.rate || item.price, invoice.currency)}</div>
-                  <div style={{ textAlign: 'right' }}>{item.quantity || item.qty || 1}</div>
-                  <div style={{ textAlign: 'right' }}>{formatCurrency(item.amount || (item.rate * item.quantity), invoice.currency)}</div>
+                  <div style={{ color: colors.textMuted }}>{item.sku || item.model || '—'}</div>
+                  <div style={{ textAlign: 'right' }}>{formatCurrency(invoice.invoiceMode === 'hours' ? item.rate : item.price, invoice.currency)}</div>
+                  <div style={{ textAlign: 'right' }}>{invoice.invoiceMode === 'hours' ? item.hours : (item.quantity ?? item.qty ?? 1)}</div>
+                  <div style={{ textAlign: 'right' }}>{formatCurrency(item.amount ?? (invoice.invoiceMode === 'hours' ? item.rate * item.hours : item.price * (item.quantity ?? item.qty ?? 1)), invoice.currency)}</div>
                 </div>
               ))}
 

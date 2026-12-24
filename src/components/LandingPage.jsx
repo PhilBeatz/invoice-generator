@@ -1,3 +1,4 @@
+import HomeHero from './HomeHero';
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -291,74 +292,7 @@ export default function LandingPage({ darkMode = true }) {
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
       `}</style>
 
-      {/* ===== HERO SECTION ===== */}
-      <div style={{ 
-        background: darkMode 
-          ? `radial-gradient(ellipse 80% 50% at 50% 100%, rgba(59, 130, 246, 0.15), transparent), ${colors.bg}`
-          : `radial-gradient(ellipse 80% 50% at 50% 100%, rgba(59, 130, 246, 0.1), transparent), ${colors.bg}`,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        padding: isMobile ? '24px 16px 0' : '48px 20px 0',
-        textAlign: 'center',
-      }}>
-        <h1 style={{
-          fontSize: isMobile ? '32px' : '52px',
-          fontWeight: '800',
-          color: colors.text,
-          lineHeight: '1.15',
-          marginBottom: '18px',
-          maxWidth: '750px',
-          letterSpacing: '-1px',
-          padding: isMobile ? '0 4px' : 0,
-        }}>
-          Invoicing Built for Growing Businesses
-        </h1>
-
-        <p style={{
-          fontSize: isMobile ? '16px' : '19px',
-          color: colors.textMuted,
-          maxWidth: '600px',
-          lineHeight: '1.6',
-          marginBottom: '28px',
-          padding: isMobile ? '0 8px' : 0,
-        }}>
-          Create professional invoices, manage clients, and get paid faster — all in one place. Free to try, no credit card required.
-        </p>
-
-        <Link to="/signup" style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '8px',
-          padding: isMobile ? '15px 32px' : '16px 36px',
-          background: `linear-gradient(135deg, ${colors.accentLight} 0%, ${colors.accent} 100%)`,
-          color: '#ffffff',
-          fontSize: isMobile ? '16px' : '17px',
-          fontWeight: '600',
-          textDecoration: 'none',
-          borderRadius: '8px',
-          boxShadow: '0 4px 14px rgba(59, 130, 246, 0.4)',
-        }}>
-          Start Free Trial <span style={{ fontSize: '18px' }}>›</span>
-        </Link>
-
-        <p style={{
-          fontSize: '14px',
-          color: colors.textMuted,
-          marginTop: '14px',
-        }}>
-          or <Link to="/invoicegenerator" style={{ color: colors.accent, textDecoration: 'none', fontWeight: '500' }}>try our free invoice generator</Link> — no signup needed
-        </p>
-
-        {/* Dashboard mockup */}
-        <div style={{ width: '100%', maxWidth: '1100px', marginTop: isMobile ? '28px' : '36px', padding: isMobile ? '0' : '0 20px', position: 'relative' }}>
-          <div style={{ position: 'absolute', top: '20%', left: '50%', transform: 'translateX(-50%)', width: '80%', height: '60%', background: 'radial-gradient(circle, rgba(59,130,246,0.10) 0%, transparent 70%)', pointerEvents: 'none', zIndex: 0 }} />
-          <div style={{ position: 'relative', zIndex: 1, borderRadius: '12px', overflow: 'hidden', boxShadow: '0 4px 40px rgba(0,0,0,0.3)', marginBottom: isMobile ? '32px' : '60px' }}>
-            <DashboardMockup isMobile={isMobile} />
-          </div>
-        </div>
-      </div>
+      <HomeHero darkMode={darkMode} />
 
       {/* ===== HOW IT WORKS SECTION ===== */}
       <div style={{
@@ -436,6 +370,11 @@ export default function LandingPage({ darkMode = true }) {
         </div>
       </div>
 
+      <section style={{ maxWidth: 1060, margin: '0 auto', padding: '32px 20px', color: colors.text }}>
+        <h2 style={{ marginBottom: 16 }}>Track invoices and customers in your dashboard</h2>
+        <DashboardMockup isMobile={isMobile} />
+      </section>
+
       {/* ===== BOTTOM CTA SECTION ===== */}
       <div style={{
         padding: isMobile ? '60px 16px' : '80px 20px',
@@ -468,7 +407,7 @@ export default function LandingPage({ darkMode = true }) {
           justifyContent: 'center',
           gap: '8px',
           padding: isMobile ? '15px 32px' : '16px 36px',
-          background: `linear-gradient(135deg, ${colors.accentLight} 0%, ${colors.accent} 100%)`,
+          background: '#245fc4',
           color: '#ffffff',
           fontSize: isMobile ? '16px' : '17px',
           fontWeight: '600',

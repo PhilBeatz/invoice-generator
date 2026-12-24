@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { overviewPeriod, invoiceAmounts, formatMoney } from '../invoiceMetrics';
 import { Link, useNavigate } from 'react-router-dom';
 import { fetchInvoices, fetchCustomers } from '../supabaseService';
 
@@ -49,27 +50,24 @@ export default function DashboardOverview({ darkMode = true }) {
 
   // Calculate real stats
   const totalInvoices = invoices.length;
-  const monthlySales = invoices
-    .filter(inv => inv.status === 'paid')
-    .reduce((sum, inv) => sum + (parseFloat(inv.total) || 0), 0);
-  const outstanding = invoices
-    .filter(inv => inv.status === 'pending' || inv.status === 'overdue' || inv.status === 'sent')
-    .reduce((sum, inv) => sum + (parseFloat(inv.total) || 0), 0);
-  const unpaidCount = invoices.filter(inv => inv.status !== 'paid' && inv.status !== 'cancelled' && inv.status !== 'draft').length;
+  const period = overviewPeriod(invoices);
+  const outstanding = invoices.filter(inv => ['pending', 'overdue', 'sent'].includes(inv.status));
+  const unpaidCount = outstanding.length;
   const totalCustomers = customers.length;
 
   // Invoice status breakdown
   const getStatusData = (status) => {
-    const filtered = invoices.filter(inv => inv.status === status);
+    const filtered = period.current.filter(inv => inv.status === status);
     return {
       count: filtered.length,
-      amount: filtered.reduce((sum, inv) => sum + (parseFloat(inv.total) || 0), 0),
+      amount: invoiceAmounts(filtered),
     };
   };
 
   const invoiceStatuses = [
     { status: 'Draft', ...getStatusData('draft'), color: colors.textMuted },
     { status: 'Sent', ...getStatusData('sent'), color: colors.accent },
+    { status: 'Pending', ...getStatusData('pending'), color: colors.yellow },
     { status: 'Paid', ...getStatusData('paid'), color: colors.green },
     { status: 'Overdue', ...getStatusData('overdue'), color: colors.orange },
     { status: 'Cancelled', ...getStatusData('cancelled'), color: colors.red },
@@ -85,7 +83,6 @@ export default function DashboardOverview({ darkMode = true }) {
     .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
     .slice(0, 3);
 
-  const formatCurrency = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(parseFloat(amount || 0));
   
   const formatTimeAgo = (dateStr) => {
     if (!dateStr) return '';
@@ -164,19 +161,19 @@ export default function DashboardOverview({ darkMode = true }) {
           <div style={{ fontSize: '28px', fontWeight: '700', color: colors.text, marginBottom: '4px' }}>
             {totalInvoices}
           </div>
-          <div style={{ fontSize: '13px', color: colors.textMuted }}>No change from last month</div>
+          <div style={{ fontSize: '13px', color: colors.textMuted }}>{period.current.length} issued this month</div>
         </div>
 
         {/* Monthly Sales */}
         <div style={{ ...cardStyle, padding: '18px 20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
-            <span style={{ fontSize: '12px', fontWeight: '500', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Monthly Sales</span>
+            <span style={{ fontSize: '12px', fontWeight: '500', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: '0.5px' }}>Paid invoices issued this month</span>
             <span style={{ fontSize: '14px', opacity: 0.6 }}>💰</span>
           </div>
           <div style={{ fontSize: '28px', fontWeight: '700', color: colors.text, marginBottom: '4px' }}>
-            {formatCurrency(monthlySales)}
+            {invoiceAmounts(period.paid)}
           </div>
-          <div style={{ fontSize: '13px', color: colors.textMuted }}>No change from last month</div>
+          <div style={{ fontSize: '13px', color: colors.textMuted }}>{period.comparison}</div>
         </div>
 
         {/* Outstanding */}
@@ -186,7 +183,7 @@ export default function DashboardOverview({ darkMode = true }) {
             <span style={{ fontSize: '14px', opacity: 0.6 }}>⏰</span>
           </div>
           <div style={{ fontSize: '28px', fontWeight: '700', color: colors.text, marginBottom: '4px' }}>
-            {formatCurrency(outstanding)}
+            {invoiceAmounts(outstanding)}
           </div>
           <div style={{ fontSize: '13px', color: colors.textMuted }}>{unpaidCount} unpaid invoices</div>
         </div>
@@ -200,7 +197,7 @@ export default function DashboardOverview({ darkMode = true }) {
           <div style={{ fontSize: '28px', fontWeight: '700', color: colors.text, marginBottom: '4px' }}>
             {totalCustomers}
           </div>
-          <div style={{ fontSize: '13px', color: colors.green }}>+{totalCustomers} new this month</div>
+          <div style={{ fontSize: '13px', color: colors.green }}>{customers.filter(c => c.createdAt?.slice(0, 7) === period.month).length} new this month</div>
         </div>
       </div>
 
@@ -217,7 +214,7 @@ export default function DashboardOverview({ darkMode = true }) {
             Invoice Status Overview
           </h2>
           <p style={{ fontSize: '11px', color: colors.textMuted, marginBottom: '14px' }}>
-            Current status of all invoices of current month.
+            Invoices issued this month, grouped by currency.
           </p>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -247,7 +244,7 @@ export default function DashboardOverview({ darkMode = true }) {
                   </span>
                 </div>
                 <span style={{ fontSize: '13px', fontWeight: '600', color: colors.text }}>
-                  {formatCurrency(item.amount)}
+                  {item.amount}
                 </span>
               </div>
             ))}
@@ -333,7 +330,7 @@ export default function DashboardOverview({ darkMode = true }) {
                     </div>
                   </div>
                   <span style={{ fontSize: '13px', fontWeight: '600', color: colors.text }}>
-                    {formatCurrency(invoice.total)}
+                    {formatMoney(invoice.total, invoice.currency)}
                   </span>
                 </div>
               ))}
