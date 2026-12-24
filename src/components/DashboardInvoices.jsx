@@ -1,14 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchInvoices, updateInvoice as updateInvoiceDb, deleteInvoice as deleteInvoiceDb } from '../supabaseService';
+
+import { invoiceStatus } from '../invoiceMetrics';
+import { useDashboardRecords } from './useDashboardRecords';
+import DashboardLoadState from './DashboardLoadState';
+import './DashboardInvoices.css';
 
 export default function DashboardInvoices({ darkMode = true, user }) {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const clientFilter = searchParams.get('client') || '';
-  const [invoices, setInvoices] = useState([]);
+  const { data, setData: setInvoices, state, retry } = useDashboardRecords(fetchInvoices, user?.id);
+  const invoices = (data || []).map(inv => ({ ...inv, status: invoiceStatus(inv) }));
+  const [printError, setPrintError] = useState('');
   const [searchQuery, setSearchQuery] = useState(clientFilter);
-  const [statusFilters, setStatusFilters] = useState([]);
+  const statusKey = searchParams.getAll('status').join(',');
+  const statusFilters = statusKey ? statusKey.split(',') : [];
+  function setStatusFilters(next) {
+    const values = typeof next === 'function' ? next(statusFilters) : next;
+    const params = new URLSearchParams(searchParams);
+    params.delete('status');
+    values.forEach(value => params.append('status', value));
+    setSearchParams(params, { replace: true });
+  }
   const [dateRange, setDateRange] = useState(null);
   const [sortBy, setSortBy] = useState('createdAt');
   const [sortOrder, setSortOrder] = useState('desc');
@@ -39,39 +54,12 @@ export default function DashboardInvoices({ darkMode = true, user }) {
   const sCfg = {
     draft:     { bg: colors.textMuted + '20', color: colors.textMuted, label: 'Draft',     dot: colors.textMuted, desc: 'Invoice is being prepared' },
     sent:      { bg: colors.accent + '20',    color: colors.accent,    label: 'Sent',      dot: colors.accent,    desc: 'Invoice has been sent to customer' },
+    pending:   { bg: colors.yellow + '20', color: colors.yellow, label: 'Pending', dot: colors.yellow, desc: 'Awaiting payment' },
     paid:      { bg: colors.green + '20',     color: colors.green,     label: 'Paid',      dot: colors.green,     desc: 'Payment has been received' },
     overdue:   { bg: colors.red + '20',       color: colors.red,       label: 'Overdue',   dot: colors.red,       desc: 'Payment is past due date' },
     cancelled: { bg: colors.orange + '20',    color: colors.orange,    label: 'Cancelled', dot: colors.orange,    desc: 'Invoice has been cancelled' },
   };
   const sOpts = Object.entries(sCfg).map(([v, c]) => ({ value: v, ...c }));
-
-  // Load
-  useEffect(() => {
-    if (!user) return;
-    fetchInvoices().then(async (data) => {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const updatedData = [];
-      for (const inv of data) {
-        if (inv.dueDate && ['sent', 'pending'].includes(inv.status)) {
-          const due = new Date(inv.dueDate + 'T00:00:00');
-          if (due < today) {
-            try {
-              await updateInvoiceDb(inv.id, { status: 'overdue' });
-              updatedData.push({ ...inv, status: 'overdue' });
-            } catch (e) {
-              updatedData.push(inv);
-            }
-          } else {
-            updatedData.push(inv);
-          }
-        } else {
-          updatedData.push(inv);
-        }
-      }
-      setInvoices(updatedData);
-    }).catch(e => console.error('Error loading invoices:', e));
-  }, [user]);
 
   // Close dropdowns
   useEffect(() => {
@@ -79,7 +67,16 @@ export default function DashboardInvoices({ darkMode = true, user }) {
     document.addEventListener('click', h); return () => document.removeEventListener('click', h);
   }, []);
 
-  const save = (u) => { setInvoices(u); };
+  async function printInvoice(invoice) {
+    setShowActionsMenu(null);
+    setPrintError('');
+    try {
+      const { downloadInvoicePDF } = await import('../invoicePdfUtils');
+      await downloadInvoicePDF(invoice);
+    } catch {
+      setPrintError('Couldn’t open the print dialog. Try Print / Save PDF again.');
+    }
+  }
 
   // Status change with paidDate logic
   const chgStatus = async (id, ns) => {
@@ -146,7 +143,7 @@ export default function DashboardInvoices({ darkMode = true, user }) {
 
   const tp = Math.ceil(filtered.length / itemsPerPage);
   const page = filtered.slice((currentPage-1)*itemsPerPage, currentPage*itemsPerPage);
-  useEffect(() => { setCurrentPage(1); }, [searchQuery, statusFilters, dateRange, sortBy, sortOrder]);
+  useEffect(() => { setCurrentPage(1); }, [searchQuery, statusKey, dateRange, sortBy, sortOrder]);
 
   const allSel = page.length > 0 && page.every(i => selectedInvoices.includes(i.id));
   const someSel = page.some(i => selectedInvoices.includes(i.id)) && !allSel;
@@ -158,7 +155,7 @@ export default function DashboardInvoices({ darkMode = true, user }) {
 
   const SI = ({c}) => sortBy!==c ? <span style={{opacity:0.3,fontSize:'10px',marginLeft:'4px'}}>↕</span> : <span style={{fontSize:'10px',marginLeft:'4px',color:colors.accent}}>{sortOrder==='asc'?'↑':'↓'}</span>;
   const fmtC = (a, c='USD') => `${c} ${parseFloat(a||0).toFixed(2)}`;
-  const fmtD = d => { if(!d) return '—'; return new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); };
+  const fmtD = d => { if(!d) return '—'; return new Date(d.length === 10 ? d + 'T00:00:00' : d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); };
   const fmtDT = d => { if(!d) return '—'; const t=new Date(d); return `${t.toLocaleDateString('en-US',{month:'short',day:'2-digit',year:'numeric'})} ${t.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false})}`; };
 
   const iS = {width:'100%',padding:'10px 14px',background:colors.bgInput,border:`1px solid ${colors.border}`,borderRadius:'8px',color:colors.text,fontSize:'14px',fontFamily:"'Inter',sans-serif",outline:'none'};
@@ -192,8 +189,10 @@ export default function DashboardInvoices({ darkMode = true, user }) {
     );
   };
 
+  if (state !== 'ready') return <DashboardLoadState state={state} retry={retry} label="invoices" />;
+
   return (
-    <div style={{padding:'24px',fontFamily:"'Inter',sans-serif"}}>
+    <div className="dashboard-invoices" style={{padding:'24px',fontFamily:"'Inter',sans-serif"}}>
       {/* Header */}
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:'24px',flexWrap:'wrap',gap:'16px'}}>
         <div>
@@ -203,6 +202,7 @@ export default function DashboardInvoices({ darkMode = true, user }) {
         <button onClick={()=>navigate('/dashboard/create')} style={{display:'flex',alignItems:'center',gap:'8px',padding:'10px 20px',background:colors.accent,color:'#fff',border:'none',borderRadius:'8px',fontSize:'14px',fontWeight:'500',cursor:'pointer',fontFamily:"'Inter',sans-serif"}}>+ Create Invoice</button>
       </div>
 
+      {printError && <p role="alert">{printError}</p>}
       {/* Search */}
       <div style={{marginBottom:'12px',position:'relative'}}>
         <span style={{position:'absolute',left:'14px',top:'50%',transform:'translateY(-50%)',color:colors.textMuted,fontSize:'14px'}}>🔍</span>
@@ -310,7 +310,7 @@ export default function DashboardInvoices({ darkMode = true, user }) {
 
       {/* Bulk Bar */}
       {selectedInvoices.length>0&&(
-        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'10px 20px',background:colors.bgCard2,border:`1px solid ${colors.border}`,borderRadius:'8px 8px 0 0',borderBottom:'none'}}>
+        <div style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center',justifyContent:'space-between',padding:'10px 20px',background:colors.bgCard2,border:`1px solid ${colors.border}`,borderRadius:'8px 8px 0 0',borderBottom:'none'}}>
           <div style={{display:'flex',alignItems:'center',gap:'12px'}}>
             <span style={{fontSize:'13px',fontWeight:'600',color:colors.text}}>{selectedInvoices.length} invoice{selectedInvoices.length!==1?'s':''} selected</span>
             <button onClick={()=>setSelectedInvoices([])} style={{background:'transparent',border:'none',color:colors.textMuted,fontSize:'13px',cursor:'pointer',fontFamily:"'Inter',sans-serif"}}>× Clear</button>
@@ -341,8 +341,8 @@ export default function DashboardInvoices({ darkMode = true, user }) {
 
       {/* Table */}
       <div style={{background:colors.bgCard,border:`1px solid ${colors.border}`,borderRadius:selectedInvoices.length>0?'0 0 8px 8px':'8px',overflow:'visible'}}>
-        <div style={{display:'grid',gridTemplateColumns:'40px 1.4fr 2fr 1.1fr 1fr 1.1fr 1.3fr 50px',gap:'8px',padding:'12px 20px',borderBottom:`1px solid ${colors.border}`,background:colors.bgCard2}}>
-          <div><input type="checkbox" checked={allSel} ref={el=>{if(el)el.indeterminate=someSel;}} onChange={e=>setSelectedInvoices(e.target.checked?page.map(i=>i.id):[])} style={{width:'16px',height:'16px',cursor:'pointer',accentColor:colors.accent}}/></div>
+        <div className="invoice-list-header" style={{borderBottom:`1px solid ${colors.border}`,background:colors.bgCard2}}>
+          <label className="invoice-select-page"><input type="checkbox" aria-label="Select all invoices on this page" checked={allSel} ref={el=>{if(el)el.indeterminate=someSel;}} onChange={e=>setSelectedInvoices(e.target.checked?page.map(i=>i.id):[])} style={{width:'16px',height:'16px',cursor:'pointer',accentColor:colors.accent}}/><span>Select page</span></label>
           {[{c:'invoiceNumber',l:'📄 Invoice #'},{c:'customerName',l:'👤 Client'},{c:'total',l:'$ Amount'},{c:'status',l:'⊘ Status'},{c:'issueDate',l:'📅 Issued Date'},{c:'createdAt',l:'🕐 Created'}].map(h=>(
             <div key={h.c} onClick={()=>colSort(h.c)} style={{fontSize:'12px',fontWeight:'600',color:colors.textMuted,textTransform:'uppercase',letterSpacing:'0.3px',cursor:'pointer',userSelect:'none',display:'flex',alignItems:'center'}}>{h.l}<SI c={h.c}/></div>
           ))}
@@ -359,21 +359,24 @@ export default function DashboardInvoices({ darkMode = true, user }) {
         )}
 
         {page.map(inv=>(
-          <div key={inv.id} style={{display:'grid',gridTemplateColumns:'40px 1.4fr 2fr 1.1fr 1fr 1.1fr 1.3fr 50px',gap:'8px',padding:'14px 20px',borderBottom:`1px solid ${colors.border}`,alignItems:'center',fontSize:'14px',color:colors.text,background:selectedInvoices.includes(inv.id)?colors.accent+'08':'transparent',transition:'background 0.1s'}}
+          <div key={inv.id} className="invoice-list-row" style={{borderBottom:`1px solid ${colors.border}`,alignItems:'center',fontSize:'14px',color:colors.text,background:selectedInvoices.includes(inv.id)?colors.accent+'08':'transparent',transition:'background 0.1s'}}
             onMouseEnter={e=>{if(!selectedInvoices.includes(inv.id))e.currentTarget.style.background=colors.bgCard2;}} onMouseLeave={e=>{if(!selectedInvoices.includes(inv.id))e.currentTarget.style.background='transparent';}}>
-            <div><input type="checkbox" checked={selectedInvoices.includes(inv.id)} onChange={()=>setSelectedInvoices(p=>p.includes(inv.id)?p.filter(x=>x!==inv.id):[...p,inv.id])} style={{width:'16px',height:'16px',cursor:'pointer',accentColor:colors.accent}}/></div>
-            <div onClick={()=>navigate(`/dashboard/invoices/${inv.id}`)} style={{fontWeight:'500',color:colors.accent,fontSize:'13px',cursor:'pointer'}}>{inv.invoiceNumber||'—'}</div>
-            <div onClick={()=>navigate(`/dashboard/invoices/${inv.id}`)} style={{cursor:'pointer'}}><div style={{fontWeight:'500',fontSize:'14px'}}>{inv.customerName||'—'}</div><div style={{fontSize:'12px',color:colors.textMuted}}>{inv.customerEmail||''}</div></div>
-            <div style={{fontWeight:'600',fontSize:'14px'}}>{fmtC(inv.total,inv.currency)}</div>
-            <div><SB s={inv.status||'draft'} id={inv.id}/></div>
-            <div style={{color:colors.textMuted,fontSize:'13px'}}>{fmtD(inv.issueDate)}</div>
-            <div style={{color:colors.textMuted,fontSize:'13px'}}>{fmtDT(inv.createdAt)}</div>
-            <div className="ddc" style={{position:'relative'}}>
-              <button onClick={e=>{e.stopPropagation();setShowActionsMenu(showActionsMenu===inv.id?null:inv.id);setStatusDropdown(null);}}
+            <div className="invoice-select"><input type="checkbox" aria-label={`Select invoice ${inv.invoiceNumber || inv.id}`} checked={selectedInvoices.includes(inv.id)} onChange={()=>setSelectedInvoices(p=>p.includes(inv.id)?p.filter(x=>x!==inv.id):[...p,inv.id])} style={{width:'16px',height:'16px',cursor:'pointer',accentColor:colors.accent}}/></div>
+            <Link className="invoice-number" to={`/dashboard/invoices/${inv.id}`} style={{fontWeight:600,color:colors.accent}}>{inv.invoiceNumber || 'Open invoice'}</Link>
+            <Link className="invoice-client" to={`/dashboard/invoices/${inv.id}`} style={{color:'inherit',textDecoration:'none'}}>
+              <div>{inv.customerName || '—'}</div><small style={{color:colors.textMuted}}>{inv.customerEmail}</small>
+            </Link>
+            <strong className="invoice-amount">{fmtC(inv.total,inv.currency)}</strong>
+            <div className="invoice-status"><SB s={inv.status} id={inv.id}/></div>
+            <div className="invoice-issued" style={{color:colors.textMuted}}>{fmtD(inv.issueDate)}</div>
+            <div className="invoice-created" style={{color:colors.textMuted}}>{fmtDT(inv.createdAt)}</div>
+            <div className="invoice-due" style={{color:colors.textMuted}}>Due {fmtD(inv.dueDate)}</div>
+            <div className="invoice-actions ddc" style={{position:'relative'}}>
+              <button aria-label={`Actions for invoice ${inv.invoiceNumber || inv.id}`} aria-expanded={showActionsMenu===inv.id} onClick={e=>{e.stopPropagation();setShowActionsMenu(showActionsMenu===inv.id?null:inv.id);setStatusDropdown(null);}}
                 style={{padding:'4px 8px',background:'transparent',border:'none',color:colors.textMuted,fontSize:'18px',cursor:'pointer',borderRadius:'4px',letterSpacing:'2px',lineHeight:1}}>···</button>
               {showActionsMenu===inv.id&&(
                 <div style={{position:'absolute',right:0,top:'100%',marginTop:'4px',background:colors.bgCard,border:`1px solid ${colors.border}`,borderRadius:'8px',boxShadow:'0 4px 20px rgba(0,0,0,0.3)',zIndex:1000,minWidth:'150px',padding:'4px 0'}}>
-                  {[{l:'👁 View',a:()=>{navigate(`/dashboard/invoices/${inv.id}`);setShowActionsMenu(null);}},{l:'✏️ Edit',a:()=>{navigate(`/dashboard/create?edit=${inv.id}`);setShowActionsMenu(null);}},{l:'📥 Download',a:()=>setShowActionsMenu(null)}].map((x,i)=>(
+                  {[{l:'👁 View',a:()=>{navigate(`/dashboard/invoices/${inv.id}`);setShowActionsMenu(null);}},{l:'✏️ Edit',a:()=>{navigate(`/dashboard/create?edit=${inv.id}`);setShowActionsMenu(null);}},{l:'Print / Save PDF',a:()=>printInvoice(inv)}].map((x,i)=>(
                     <button key={i} onClick={x.a} style={{display:'block',width:'100%',padding:'9px 16px',background:'transparent',border:'none',color:colors.text,fontSize:'13px',textAlign:'left',cursor:'pointer',fontFamily:"'Inter',sans-serif"}}
                       onMouseEnter={e=>e.currentTarget.style.background=colors.bgInput} onMouseLeave={e=>e.currentTarget.style.background='transparent'}>{x.l}</button>
                   ))}
@@ -389,7 +392,7 @@ export default function DashboardInvoices({ darkMode = true, user }) {
 
         {/* Pagination */}
         {filtered.length>0&&(
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'12px 20px',borderTop:`1px solid ${colors.border}`}}>
+          <div style={{display:'flex',flexWrap:'wrap',gap:'8px',justifyContent:'space-between',alignItems:'center',padding:'12px 20px',borderTop:`1px solid ${colors.border}`}}>
             <div style={{fontSize:'13px',color:colors.textMuted}}>Showing {((currentPage-1)*itemsPerPage)+1}–{Math.min(currentPage*itemsPerPage,filtered.length)} of {filtered.length} invoices</div>
             <div style={{display:'flex',alignItems:'center',gap:'6px'}}>
               <button disabled={currentPage===1} onClick={()=>setCurrentPage(p=>p-1)}

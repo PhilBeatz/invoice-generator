@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { overviewPeriod, invoiceAmounts } from '../src/invoiceMetrics.js';
+import { overviewPeriod, invoiceAmounts, invoiceStatus, collectionTotals } from '../src/invoiceMetrics.js';
 
 test('month comparisons use issue dates, previous December and independent currencies', () => {
   const invoices = [
@@ -23,4 +23,25 @@ test('empty months and legacy invoices without a currency remain readable', () =
   assert.equal(invoiceAmounts([]), '—');
   assert.match(invoiceAmounts([{ total: '125.50' }]), /USD\s125\.50/);
   assert.equal(overviewPeriod([], new Date(2026, 6, 1)).comparison, 'No paid invoices in either month');
+});
+
+test('only unpaid sent or pending invoices become overdue after their due day', () => {
+  const today = '2027-01-01';
+  for (const status of ['sent', 'pending']) {
+    assert.equal(invoiceStatus({ status, dueDate: '2026-12-31' }, today), 'overdue');
+    assert.equal(invoiceStatus({ status, dueDate: today }, today), status);
+    assert.equal(invoiceStatus({ status }, today), status);
+  }
+  for (const status of ['paid', 'draft', 'cancelled', 'overdue']) {
+    assert.equal(invoiceStatus({ status, dueDate: '2026-12-31' }, today), status);
+  }
+});
+
+test('billed and outstanding exclude drafts and cancellations, overdue is a subset', () => {
+  const invoices = [
+    { status: 'paid', total: 100 }, { status: 'sent', total: '50' },
+    { status: 'pending', total: 15 }, { status: 'overdue', total: 30 },
+    { status: 'draft', total: 1000 }, { status: 'cancelled', total: 2000 },
+  ];
+  assert.deepEqual(collectionTotals(invoices), { paid: 100, outstanding: 95, overdue: 30, billed: 195 });
 });

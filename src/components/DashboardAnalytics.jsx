@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { fetchInvoices, fetchCustomers } from '../supabaseService';
+import React, { useState, useEffect } from 'react';
+import { formatMoney, invoiceStatus, collectionTotals, isOutstanding, localDay } from '../invoiceMetrics';
+import { loadDashboardSummary, useDashboardRecords } from './useDashboardRecords';
+import DashboardLoadState from './DashboardLoadState';
 
 // ── Mini Sparkline SVG Component ──
 function Sparkline({ data, color = '#10b981', width = 120, height = 40 }) {
@@ -99,11 +101,10 @@ function ProgressBar({ label, value, total, color, formatValue }) {
 
 
 export default function DashboardAnalytics({ darkMode = true }) {
-  const [invoices, setInvoices] = useState([]);
-  const [customers, setCustomers] = useState([]);
+  const { data, state, retry } = useDashboardRecords(loadDashboardSummary);
+  const [chosenCurrency, setChosenCurrency] = useState('');
   const [dateRange, setDateRange] = useState('30');
   const [isMobile, setIsMobile] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     const check = () => setIsMobile(window.innerWidth <= 768);
@@ -111,15 +112,6 @@ export default function DashboardAnalytics({ darkMode = true }) {
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
   }, []);
-
-  const loadData = useCallback(() => {
-    fetchInvoices().then(data => setInvoices(data)).catch(e => console.error('Error loading invoices:', e));
-    fetchCustomers().then(data => setCustomers(data)).catch(e => console.error('Error loading customers:', e));
-  }, []);
-
-  useEffect(() => { loadData(); }, [loadData, refreshKey]);
-
-  const handleRefresh = () => setRefreshKey(k => k + 1);
 
   const colors = darkMode ? {
     bg: '#0d1117',
@@ -147,39 +139,37 @@ export default function DashboardAnalytics({ darkMode = true }) {
     orange: '#f97316',
   };
 
-  // ── Date Filtering ──
+  if (state !== 'ready') return <DashboardLoadState state={state} retry={retry} label="analytics" />;
+  const [records, customers] = data;
+  const currencies = [...new Set(records.map(inv => inv.currency || 'USD'))].sort();
+  const currency = currencies.includes(chosenCurrency) ? chosenCurrency : currencies[0] || 'USD';
+  const invoices = records.filter(inv => (inv.currency || 'USD') === currency)
+    .map(inv => ({ ...inv, status: invoiceStatus(inv) }));
+
   const now = new Date();
-  const daysBack = parseInt(dateRange);
-  const startDate = new Date(now.getTime() - daysBack * 24 * 60 * 60 * 1000);
-  const prevStartDate = new Date(startDate.getTime() - daysBack * 24 * 60 * 60 * 1000);
-
-  const filterByDate = (items, field = 'createdAt') =>
-    items.filter(item => {
-      const d = new Date(item[field] || item.issueDate || item.createdAt);
-      return d >= startDate && d <= now;
-    });
-
-  const filterPrevPeriod = (items, field = 'createdAt') =>
-    items.filter(item => {
-      const d = new Date(item[field] || item.issueDate || item.createdAt);
-      return d >= prevStartDate && d < startDate;
-    });
-
-  const currentInvoices = filterByDate(invoices);
-  const prevInvoices = filterPrevPeriod(invoices);
-  const currentCustomers = filterByDate(customers);
-  const prevCustomers = filterPrevPeriod(customers);
+  const daysBack = Number(dateRange);
+  const today = localDay(now);
+  function daysAgo(days) {
+    return localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days));
+  }
+  const firstDay = daysAgo(daysBack - 1);
+  const previousFirstDay = daysAgo(daysBack * 2 - 1);
+  const invoiceDay = inv => inv.issueDate?.slice(0, 10) || '';
+  const customerDay = customer => customer.createdAt ? localDay(new Date(customer.createdAt)) : '';
+  const inPeriod = day => day >= firstDay && day <= today;
+  const inPrevious = day => day >= previousFirstDay && day < firstDay;
+  const currentInvoices = invoices.filter(inv => inPeriod(invoiceDay(inv)));
+  const prevInvoices = invoices.filter(inv => inPrevious(invoiceDay(inv)));
+  const currentCustomers = customers.filter(customer => inPeriod(customerDay(customer)));
+  const prevCustomers = customers.filter(customer => inPrevious(customerDay(customer)));
 
   // ── KPI Calculations ──
   const totalInvoices = currentInvoices.length;
   const prevTotalInvoices = prevInvoices.length;
 
-  const totalSales = currentInvoices
-    .filter(inv => inv.status === 'paid')
-    .reduce((s, inv) => s + (parseFloat(inv.total) || 0), 0);
-  const prevTotalSales = prevInvoices
-    .filter(inv => inv.status === 'paid')
-    .reduce((s, inv) => s + (parseFloat(inv.total) || 0), 0);
+  const totals = collectionTotals(currentInvoices);
+  const totalSales = totals.paid;
+  const prevTotalSales = collectionTotals(prevInvoices).paid;
 
   const activeCustomers = currentCustomers.length;
   const prevActiveCustomers = prevCustomers.length;
@@ -193,21 +183,20 @@ export default function DashboardAnalytics({ darkMode = true }) {
 
   const calcChange = (curr, prev) => {
     if (prev === 0 && curr === 0) return 0;
-    if (prev === 0) return 100;
+    if (prev === 0) return null;
     return ((curr - prev) / prev) * 100;
   };
 
   // ── Sparkline Data (daily aggregation) ──
-  const getDailyData = (items, valueField = null) => {
+  const getDailyData = (items, valueField = null, getDay = invoiceDay) => {
     const buckets = {};
     const days = Math.min(daysBack, 30);
     for (let i = 0; i < days; i++) {
-      const d = new Date(now.getTime() - (days - 1 - i) * 24 * 60 * 60 * 1000);
-      const key = d.toISOString().slice(0, 10);
+      const key = daysAgo(days - 1 - i);
       buckets[key] = 0;
     }
     items.forEach(item => {
-      const d = new Date(item.createdAt || item.issueDate).toISOString().slice(0, 10);
+      const d = getDay(item);
       if (buckets[d] !== undefined) {
         buckets[d] += valueField ? (parseFloat(item[valueField]) || 0) : 1;
       }
@@ -217,7 +206,7 @@ export default function DashboardAnalytics({ darkMode = true }) {
 
   const invoiceSparkline = getDailyData(currentInvoices);
   const salesSparkline = getDailyData(currentInvoices.filter(i => i.status === 'paid'), 'total');
-  const customerSparkline = getDailyData(currentCustomers);
+  const customerSparkline = getDailyData(currentCustomers, null, customerDay);
   const avgSparkline = (() => {
     const counts = getDailyData(currentInvoices);
     const totals = getDailyData(currentInvoices, 'total');
@@ -242,52 +231,21 @@ export default function DashboardAnalytics({ darkMode = true }) {
     { key: 'cancelled', label: 'Cancelled', color: colors.red },
   ];
 
-  // ── Monthly Revenue Trend (last 6 months) ──
-  const monthlyRevenue = (() => {
-    const months = [];
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      months.push({
-        label: d.toLocaleString('default', { month: 'short' }),
-        year: d.getFullYear(),
-        month: d.getMonth(),
-      });
-    }
-    return months.map(m => {
-      const total = invoices
-        .filter(inv => {
-          const d = new Date(inv.createdAt || inv.issueDate);
-          return d.getMonth() === m.month && d.getFullYear() === m.year && inv.status === 'paid';
-        })
-        .reduce((s, inv) => s + (parseFloat(inv.total) || 0), 0);
-      return { ...m, total };
-    });
-  })();
-
-  // ── Monthly Invoice Count Trend ──
-  const monthlyInvoiceCount = (() => {
-    const months = [];
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      months.push({
-        label: d.toLocaleString('default', { month: 'short' }),
-        year: d.getFullYear(),
-        month: d.getMonth(),
-      });
-    }
-    return months.map(m => {
-      const count = invoices.filter(inv => {
-        const d = new Date(inv.createdAt || inv.issueDate);
-        return d.getMonth() === m.month && d.getFullYear() === m.year;
-      }).length;
-      return { ...m, count };
-    });
-  })();
+  const months = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1);
+    const month = localDay(date).slice(0, 7);
+    const issued = invoices.filter(inv => invoiceDay(inv).startsWith(month));
+    return {
+      label: date.toLocaleString('default', { month: 'short' }),
+      count: issued.length,
+      paid: collectionTotals(issued).paid,
+    };
+  });
 
   // ── Top Customers ──
   const topCustomers = (() => {
-    const map = {};
-    currentInvoices.forEach(inv => {
+    const map = Object.create(null);
+    currentInvoices.filter(inv => inv.status === 'paid' || isOutstanding(inv.status)).forEach(inv => {
       const name = inv.customerName || 'Unknown';
       if (!map[name]) map[name] = { name, count: 0, total: 0 };
       map[name].count++;
@@ -297,13 +255,8 @@ export default function DashboardAnalytics({ darkMode = true }) {
   })();
 
   // ── Collection Rate ──
-  const totalBilled = currentInvoices.reduce((s, inv) => s + (parseFloat(inv.total) || 0), 0);
-  const collectionRate = totalBilled > 0 ? (totalSales / totalBilled) * 100 : 0;
-  const overdueAmount = currentInvoices
-    .filter(inv => inv.status === 'overdue')
-    .reduce((s, inv) => s + (parseFloat(inv.total) || 0), 0);
-
-  const formatCurrency = (v) => `$${parseFloat(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const collectionRate = totals.billed > 0 ? (totalSales / totals.billed) * 100 : 0;
+  const formatCurrency = value => formatMoney(value, currency);
   const formatPct = (v) => {
     const sign = v > 0 ? '+' : '';
     return `${sign}${v.toFixed(1)}%`;
@@ -342,11 +295,11 @@ export default function DashboardAnalytics({ darkMode = true }) {
           <span style={{ fontSize: '13px', fontWeight: '500', color: colors.textMuted }}>{title}</span>
           <span style={{ fontSize: '16px', opacity: 0.5 }}>{icon}</span>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', alignItems: 'flex-end' }}>
           <div>
             <div style={{ fontSize: isMobile ? '24px' : '28px', fontWeight: '700', color: colors.text, marginBottom: '4px', lineHeight: 1 }}>{value}</div>
             <div style={{ fontSize: '12px', color: changeColor, display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <span>{change === 0 ? '—' : formatPct(change)}</span>
+              <span>{change === null ? 'No baseline' : change === 0 ? '—' : formatPct(change)}</span>
               <span style={{ color: colors.textMuted }}>{subtitle}</span>
             </div>
           </div>
@@ -371,17 +324,20 @@ export default function DashboardAnalytics({ darkMode = true }) {
       }}>
         <div>
           <h1 style={{ fontSize: '22px', fontWeight: '700', color: colors.text, margin: 0 }}>Analytics</h1>
-          <p style={{ fontSize: '14px', color: colors.textMuted, marginTop: '4px' }}>Track your business performance and insights</p>
+          <p style={{ fontSize: '14px', color: colors.textMuted, marginTop: '4px' }}>Invoice metrics use issue dates and the selected currency. Customer counts include everyone added in the period.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <select value={dateRange} onChange={(e) => setDateRange(e.target.value)} style={selectStyle}>
+          <select aria-label="Invoice currency" value={currency} onChange={e => setChosenCurrency(e.target.value)} style={selectStyle}>
+            {(currencies.length ? currencies : ['USD']).map(code => <option key={code}>{code}</option>)}
+          </select>
+          <select aria-label="Reporting period" value={dateRange} onChange={(e) => setDateRange(e.target.value)} style={selectStyle}>
             <option value="7">Last 7 days</option>
             <option value="30">Last 30 days</option>
             <option value="90">Last 90 days</option>
             <option value="365">Last 12 months</option>
           </select>
           <button
-            onClick={handleRefresh}
+            onClick={retry}
             title="Refresh data"
             style={{
               padding: '8px 10px',
@@ -418,7 +374,7 @@ export default function DashboardAnalytics({ darkMode = true }) {
           icon="📊"
         />
         <StatCard
-          title="Total Sales"
+          title="Paid invoices"
           value={formatCurrency(totalSales)}
           change={calcChange(totalSales, prevTotalSales)}
           subtitle="from last period"
@@ -427,7 +383,7 @@ export default function DashboardAnalytics({ darkMode = true }) {
           icon="$"
         />
         <StatCard
-          title="Active Customers"
+          title="New customers"
           value={activeCustomers}
           change={calcChange(activeCustomers, prevActiveCustomers)}
           subtitle={`${activeCustomers === 1 ? '1 new' : activeCustomers + ' new'} this period`}
@@ -457,15 +413,15 @@ export default function DashboardAnalytics({ darkMode = true }) {
         <div style={{ ...cardStyle, padding: '20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <div>
-              <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: 0 }}>Revenue Trend</h3>
+              <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: 0 }}>Paid invoice value</h3>
               <p style={{ fontSize: '12px', color: colors.textMuted, marginTop: '2px' }}>Last 6 months (paid invoices)</p>
             </div>
-            <span style={{ fontSize: '18px', fontWeight: '700', color: colors.green }}>{formatCurrency(monthlyRevenue.reduce((s, m) => s + m.total, 0))}</span>
+            <span style={{ fontSize: '18px', fontWeight: '700', color: colors.green }}>{formatCurrency(months.reduce((s, m) => s + m.paid, 0))}</span>
           </div>
           <BarChart
-            data={monthlyRevenue.map(m => m.total)}
-            labels={monthlyRevenue.map(m => m.label)}
-            colors={monthlyRevenue.map(() => colors.green)}
+            data={months.map(m => m.paid)}
+            labels={months.map(m => m.label)}
+            colors={months.map(() => colors.green)}
             height={180}
           />
         </div>
@@ -477,12 +433,12 @@ export default function DashboardAnalytics({ darkMode = true }) {
               <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: 0 }}>Invoice Volume</h3>
               <p style={{ fontSize: '12px', color: colors.textMuted, marginTop: '2px' }}>Last 6 months (all invoices)</p>
             </div>
-            <span style={{ fontSize: '18px', fontWeight: '700', color: colors.accent }}>{monthlyInvoiceCount.reduce((s, m) => s + m.count, 0)}</span>
+            <span style={{ fontSize: '18px', fontWeight: '700', color: colors.accent }}>{months.reduce((s, m) => s + m.count, 0)}</span>
           </div>
           <BarChart
-            data={monthlyInvoiceCount.map(m => m.count)}
-            labels={monthlyInvoiceCount.map(m => m.label)}
-            colors={monthlyInvoiceCount.map(() => colors.accent)}
+            data={months.map(m => m.count)}
+            labels={months.map(m => m.label)}
+            colors={months.map(() => colors.accent)}
             height={180}
           />
         </div>
@@ -536,10 +492,10 @@ export default function DashboardAnalytics({ darkMode = true }) {
           {/* Revenue Breakdown */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {[
-              { label: 'Total Billed', value: formatCurrency(totalBilled), color: colors.text },
+              { label: 'Total Billed', value: formatCurrency(totals.billed), color: colors.text },
               { label: 'Collected', value: formatCurrency(totalSales), color: colors.green },
-              { label: 'Outstanding', value: formatCurrency(totalBilled - totalSales - overdueAmount), color: colors.yellow },
-              { label: 'Overdue', value: formatCurrency(overdueAmount), color: colors.red },
+              { label: 'Outstanding', value: formatCurrency(totals.outstanding), color: colors.yellow },
+              { label: 'Of outstanding, overdue', value: formatCurrency(totals.overdue), color: colors.red },
             ].map((row, i) => (
               <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: i < 3 ? `1px solid ${colors.border}` : 'none' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -554,7 +510,7 @@ export default function DashboardAnalytics({ darkMode = true }) {
 
         {/* Top Customers */}
         <div style={{ ...cardStyle, padding: '20px' }}>
-          <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: '0 0 16px' }}>Top Customers</h3>
+          <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: '0 0 16px' }}>Top customers by billed amount</h3>
           {topCustomers.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {topCustomers.map((cust, i) => (
@@ -591,7 +547,7 @@ export default function DashboardAnalytics({ darkMode = true }) {
 
       {/* ── Revenue by Status ── */}
       <div style={{ ...cardStyle, padding: '20px', marginBottom: '24px' }}>
-        <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: '0 0 16px' }}>Revenue by Status</h3>
+        <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: '0 0 16px' }}>Invoice value by status</h3>
         <div style={{
           display: 'grid',
           gridTemplateColumns: isMobile ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)',

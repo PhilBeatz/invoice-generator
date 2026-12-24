@@ -35,3 +35,32 @@ export function overviewPeriod(invoices, now = new Date()) {
   });
   return { month, current, paid, comparison: changes.length ? changes.join(' · ') + ' vs. last month' : 'No paid invoices in either month' };
 }
+
+export function localDay(date = new Date()) {
+  return calendarMonth(date) + '-' + String(date.getDate()).padStart(2, '0');
+}
+
+export function invoiceStatus(invoice, today = localDay()) {
+  const status = invoice.status || 'draft';
+  const due = invoice.dueDate?.slice(0, 10);
+  if ((status === 'pending' || status === 'sent') && due && due < today) return 'overdue';
+  return status;
+}
+
+export function isOutstanding(status) {
+  return ['sent', 'pending', 'overdue'].includes(status);
+}
+
+export function collectionTotals(invoices) {
+  let paid = 0;
+  let outstanding = 0;
+  let overdue = 0;
+  for (const invoice of invoices) {
+    const status = invoiceStatus(invoice);
+    const amount = Number(invoice.total) || 0;
+    if (status === 'paid') paid += amount;
+    if (isOutstanding(status)) outstanding += amount;
+    if (status === 'overdue') overdue += amount;
+  }
+  return { paid, outstanding, overdue, billed: paid + outstanding };
+}
