@@ -1,16 +1,6 @@
-# Invoice Generator
+# Day One Tools
 
-A free, privacy-focused invoice generator that runs entirely in your browser. No data is ever sent to any server.
-
-## 🔒 Privacy & Security
-
-This application is designed with privacy as a core principle:
-
-- **No Backend**: All processing happens in your browser
-- **No Data Collection**: We don't collect, store, or transmit any of your data
-- **No Cookies**: No tracking cookies or analytics
-- **No Account Required**: Use immediately without signing up
-- **Local Only**: Your invoice data never leaves your device
+The free invoice editor prepares invoices in the browser. The account dashboard uses Supabase for authentication and business records, Stripe for subscriptions, and Resend for invoice emails. The site loads a Google Ads measurement tag and records free PDF download attempts. See the in-app privacy policy for details.
 
 ## 🚀 Deployment Options
 
@@ -82,6 +72,8 @@ npm run build
 npm run preview
 ```
 
+For the account dashboard and billing release steps, see [the setup guide](STRIPE_SETUP.md).
+
 ## 🔐 Security Best Practices
 
 When deploying, ensure you:
@@ -101,7 +93,7 @@ When deploying, ensure you:
 - ✅ PDF download
 - ✅ Live preview
 - ✅ Mobile responsive
-- ✅ 100% client-side (no server)
+- ✅ Free browser-based editor and account dashboard
 
 ## 📄 License
 

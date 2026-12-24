@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { openBilling } from '../billing';
 import { PLAN_LIMITS, fetchAndCachePlan, getCurrentPlan, getTrialDaysLeft } from './planLimits';
 import { fetchInvoices, fetchCustomers, fetchProducts, fetchCategories, fetchPaymentMethods, fetchEmployees } from '../supabaseService';
 
@@ -107,8 +108,8 @@ export default function DashboardSubscription({ darkMode = true }) {
 
   // Display period label
   var periodLabel = 'Trial Period';
-  if (currentPlan === 'solo') periodLabel = '$8.99/month';
-  else if (currentPlan === 'pro') periodLabel = '$14.99/month';
+  if (currentPlan === 'solo') periodLabel = subData.billing_period === 'yearly' ? '$89.99/year' : '$8.99/month';
+  else if (currentPlan === 'pro') periodLabel = subData.billing_period === 'yearly' ? '$149.99/year' : '$14.99/month';
 
   // Status badge
   var statusBadge = { label: 'Active', color: C.grn };
@@ -159,8 +160,8 @@ export default function DashboardSubscription({ darkMode = true }) {
     checkoutSuccess && React.createElement('div', { style: { background: C.grn + '15', border: '1px solid ' + C.grn + '40', borderRadius: '10px', padding: '16px 20px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px' } },
       React.createElement('span', { style: { fontSize: '20px' } }, '\u2705'),
       React.createElement('div', null,
-        React.createElement('div', { style: { fontSize: '15px', fontWeight: '700', color: C.grn } }, 'Payment Successful!'),
-        React.createElement('div', { style: { fontSize: '13px', color: C.tm, marginTop: '2px' } }, 'Your subscription is now active. Thank you for subscribing!')
+        React.createElement('div', { style: { fontSize: '15px', fontWeight: '700', color: C.grn } }, isPaid ? 'Subscription active' : 'Checkout completed'),
+        React.createElement('div', { style: { fontSize: '13px', color: C.tm, marginTop: '2px' } }, isPaid ? 'Your paid plan is active.' : 'We are waiting for billing confirmation. Refresh this page to check your plan.')
       ),
       React.createElement('button', {
         onClick: function() { setCheckoutSuccess(false); },
@@ -221,31 +222,7 @@ export default function DashboardSubscription({ darkMode = true }) {
         ),
         // Billing Portal button
         React.createElement('button', {
-          onClick: async function() {
-            try {
-              var authKeys = Object.keys(localStorage).filter(function(k) { return k.startsWith('sb-') && k.endsWith('-auth-token'); });
-              var session = JSON.parse(localStorage.getItem(authKeys[0]) || '{}');
-              var accessToken = session.access_token;
-              var userId = session.user && session.user.id;
-              var projectRef = authKeys[0].replace('sb-', '').replace('-auth-token', '');
-              var response = await fetch(
-                'https://' + projectRef + '.supabase.co/functions/v1/customer-portal',
-                {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + accessToken },
-                  body: JSON.stringify({ userId: userId }),
-                }
-              );
-              var data = await response.json();
-              if (data.url) {
-                window.location.href = data.url;
-              } else {
-                alert(data.error || 'Unable to open billing portal. Make sure you have an active subscription.');
-              }
-            } catch(e) {
-              alert('Error opening billing portal: ' + e.message);
-            }
-          },
+          onClick: () => openBilling('customer-portal'),
           style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '12px 14px', background: C.bg, border: '1px solid ' + C.bdr, borderRadius: '8px', cursor: 'pointer', marginBottom: '8px', transition: 'all 0.15s' }
         },
           React.createElement('div', { style: { textAlign: 'left' } },
@@ -391,32 +368,7 @@ export default function DashboardSubscription({ darkMode = true }) {
             style: { flex: 1, padding: '10px', background: '#21262d', border: '1px solid ' + C.bdr, borderRadius: '6px', color: C.text, fontSize: '13px', fontWeight: '600', cursor: 'pointer' }
           }, 'Keep Subscription'),
           React.createElement('button', {
-            onClick: async function() {
-              try {
-                var authKeys = Object.keys(localStorage).filter(function(k) { return k.startsWith('sb-') && k.endsWith('-auth-token'); });
-                var session = JSON.parse(localStorage.getItem(authKeys[0]) || '{}');
-                var accessToken = session.access_token;
-                var userId = session.user && session.user.id;
-                var projectRef = authKeys[0].replace('sb-', '').replace('-auth-token', '');
-                var response = await fetch(
-                  'https://' + projectRef + '.supabase.co/functions/v1/customer-portal',
-                  {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + accessToken },
-                    body: JSON.stringify({ userId: userId }),
-                  }
-                );
-                var data = await response.json();
-                if (data.url) {
-                  window.location.href = data.url;
-                } else {
-                  alert(data.error || 'Unable to open billing portal.');
-                }
-              } catch(e) {
-                alert('Error: ' + e.message);
-              }
-              setShowCancelModal(false);
-            },
+            onClick: () => { setShowCancelModal(false); openBilling('customer-portal'); },
             style: { flex: 1, padding: '10px', background: C.red, border: 'none', borderRadius: '6px', color: '#fff', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }
           }, 'Confirm Cancellation')
         )

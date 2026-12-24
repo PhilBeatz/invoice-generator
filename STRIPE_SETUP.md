@@ -49,6 +49,8 @@ CREATE INDEX IF NOT EXISTS idx_subscriptions_stripe_customer_id ON subscriptions
 CREATE INDEX IF NOT EXISTS idx_subscriptions_stripe_subscription_id ON subscriptions(stripe_subscription_id);
 ```
 
+On the existing Day One database, apply `supabase/migrations/20261224000100_delivery_and_billing.sql` before releasing the web app and functions. The existing signup migration supplies the unique constraint on `subscriptions.user_id`. The new migration preserves historical emails, labels unconfirmed attempts and makes subscription writes server-only. Check the schema and run the migration in staging first.
+
 ---
 
 ## Step 4: Set Edge Function Secrets
@@ -81,16 +83,16 @@ supabase login
 # Link your project
 supabase link --project-ref yeligmxxckhcfubrmuzx
 
-# Deploy the three functions
-supabase functions deploy create-checkout-session --no-verify-jwt
-supabase functions deploy stripe-webhook --no-verify-jwt
-supabase functions deploy customer-portal --no-verify-jwt
+# Deploy after the database migration
+supabase functions deploy create-checkout-session
+supabase functions deploy customer-portal
+supabase functions deploy stripe-webhook
+supabase functions deploy send-invoice-email
 ```
 
-**Note:** `--no-verify-jwt` is needed for:
-- `create-checkout-session`: Uses Authorization header directly
-- `stripe-webhook`: Called by Stripe (no JWT)
-- `customer-portal`: Uses Authorization header directly
+The function settings in `supabase/config.toml` require a user JWT for checkout, the customer portal and invoice email. Each handler also verifies the caller. The webhook verifies Stripe's signature. Set `RESEND_FROM_EMAIL` to a sender on a verified Resend domain for customer email. The original Resend sandbox sender is intended for testing.
+
+In Supabase Auth, allow the deployed origin's `/reset-password`, `/dashboard` and `/dashboard/pricing**` redirect URLs for recovery, signup confirmation and OAuth. If using a custom confirmation email template, preserve the requested redirect URL.
 
 ---
 
@@ -156,6 +158,7 @@ supabase functions deploy customer-portal --no-verify-jwt
 
 **Checkout redirects but subscription doesn't update:**
 - Check Stripe webhook logs: Dashboard > Developers > Webhooks > Select endpoint > Recent events
+- Enable Stripe delivery failure notifications for the endpoint owner. Monitor the structured `stripe_sync_failed` log entry and the event ID in the retry queue. Replay unresolved events after correcting the error.
 - Verify the webhook secret is correct
 - Check Supabase Edge Function logs: Dashboard > Edge Functions > stripe-webhook > Logs
 
@@ -164,4 +167,4 @@ supabase functions deploy customer-portal --no-verify-jwt
 - Check that the subscription row has `stripe_customer_id` set.
 
 **CORS errors:**
-- The Edge Functions include CORS headers. If issues persist, check that the function is deployed with `--no-verify-jwt`.
+- Check the preflight response and the signed-in session. Use the JWT settings in the checked-in configuration.

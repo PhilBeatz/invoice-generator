@@ -1,0 +1,13 @@
+project_id = "invoice-generator"
+
+[functions.create-checkout-session]
+verify_jwt = true
+
+[functions.customer-portal]
+verify_jwt = true
+
+[functions.send-invoice-email]
+verify_jwt = true
+
+[functions.stripe-webhook]
+verify_jwt = false
