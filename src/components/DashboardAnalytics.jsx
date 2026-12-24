@@ -50,7 +50,7 @@ function Sparkline({ data, color = '#10b981', width = 120, height = 40 }) {
 function BarChart({ data, labels, colors: barColors, width = '100%', height = 200 }) {
   if (!data || data.length === 0) return null;
   const max = Math.max(...data, 1);
-  const barWidth = 100 / data.length;
+  const plotHeight = height - 44;
 
   return (
     <div style={{ width, height, display: 'flex', flexDirection: 'column' }}>
@@ -63,10 +63,9 @@ function BarChart({ data, labels, colors: barColors, width = '100%', height = 20
             <div style={{
               width: '100%',
               maxWidth: '40px',
-              height: `${Math.max((val / max) * 100, 2)}%`,
+              height: (Math.max(0, val) / max) * plotHeight,
               background: barColors?.[i] || '#10b981',
               borderRadius: '4px 4px 0 0',
-              minHeight: '4px',
               transition: 'height 0.3s ease',
             }} />
           </div>
@@ -174,14 +173,14 @@ export default function DashboardAnalytics({ darkMode = true }) {
   const activeCustomers = currentCustomers.length;
   const prevActiveCustomers = prevCustomers.length;
 
-  const avgInvoiceValue = totalInvoices > 0
-    ? currentInvoices.reduce((s, inv) => s + (parseFloat(inv.total) || 0), 0) / totalInvoices
-    : 0;
-  const prevAvgValue = prevTotalInvoices > 0
-    ? prevInvoices.reduce((s, inv) => s + (parseFloat(inv.total) || 0), 0) / prevTotalInvoices
-    : 0;
+  const averageValue = items => items.length
+    ? items.reduce((sum, inv) => sum + (Number(inv.total) || 0), 0) / items.length
+    : null;
+  const avgInvoiceValue = averageValue(currentInvoices);
+  const prevAvgValue = averageValue(prevInvoices);
 
   const calcChange = (curr, prev) => {
+    if (curr === null || prev === null) return null;
     if (prev === 0 && curr === 0) return 0;
     if (prev === 0) return null;
     return ((curr - prev) / prev) * 100;
@@ -207,12 +206,6 @@ export default function DashboardAnalytics({ darkMode = true }) {
   const invoiceSparkline = getDailyData(currentInvoices);
   const salesSparkline = getDailyData(currentInvoices.filter(i => i.status === 'paid'), 'total');
   const customerSparkline = getDailyData(currentCustomers, null, customerDay);
-  const avgSparkline = (() => {
-    const counts = getDailyData(currentInvoices);
-    const totals = getDailyData(currentInvoices, 'total');
-    return counts.map((c, i) => c > 0 ? totals[i] / c : 0);
-  })();
-
   // ── Status Breakdown ──
   const statusCounts = {};
   const statusAmounts = {};
@@ -255,7 +248,12 @@ export default function DashboardAnalytics({ darkMode = true }) {
   })();
 
   // ── Collection Rate ──
-  const collectionRate = totals.billed > 0 ? (totalSales / totals.billed) * 100 : 0;
+  const collectionRate = totals.billed > 0 ? (totalSales / totals.billed) * 100 : null;
+  const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' });
+  const selectedDates = dateFormat.formatRange(new Date(firstDay + 'T00:00:00'), now);
+  const trendDates = monthFormat.formatRange(new Date(now.getFullYear(), now.getMonth() - 5, 1), now);
+  const sectionHeading = { color: colors.text, fontSize: 17, margin: '0 0 12px' };
   const formatCurrency = value => formatMoney(value, currency);
   const formatPct = (v) => {
     const sign = v > 0 ? '+' : '';
@@ -288,7 +286,7 @@ export default function DashboardAnalytics({ darkMode = true }) {
   // ── Stat Card Component ──
   const StatCard = ({ title, value, change, subtitle, sparkData, sparkColor, icon }) => {
     const isPositive = change >= 0;
-    const changeColor = change === 0 ? colors.textMuted : isPositive ? colors.green : colors.red;
+    const changeColor = change === null || change === 0 ? colors.textMuted : isPositive ? colors.green : colors.red;
     return (
       <div style={{ ...cardStyle, padding: isMobile ? '16px' : '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: isMobile ? 'auto' : '140px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
@@ -297,15 +295,21 @@ export default function DashboardAnalytics({ darkMode = true }) {
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', alignItems: 'flex-end' }}>
           <div>
-            <div style={{ fontSize: isMobile ? '24px' : '28px', fontWeight: '700', color: colors.text, marginBottom: '4px', lineHeight: 1 }}>{value}</div>
-            <div style={{ fontSize: '12px', color: changeColor, display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <span>{change === null ? 'No baseline' : change === 0 ? '—' : formatPct(change)}</span>
-              <span style={{ color: colors.textMuted }}>{subtitle}</span>
-            </div>
+            {value === null ? (
+              <p style={{ fontSize: 14, color: colors.textMuted, margin: 0 }}>No invoices in this period</p>
+            ) : (
+              <>
+                <div style={{ fontSize: isMobile ? 24 : 28, fontWeight: 700, color: colors.text }}>{value}</div>
+                <div style={{ fontSize: 12, color: changeColor }}>
+                  {change === null ? 'No prior comparison' : change === 0 ? 'No change' : formatPct(change) + ' vs. prior period'}
+                </div>
+                {subtitle && <div style={{ fontSize: 12, color: colors.textMuted }}>{subtitle}</div>}
+              </>
+            )}
           </div>
-          <div style={{ flexShrink: 0 }}>
+          {sparkData && <div style={{ flexShrink: 0 }}>
             <Sparkline data={sparkData} color={sparkColor || colors.green} width={isMobile ? 80 : 120} height={36} />
-          </div>
+          </div>}
         </div>
       </div>
     );
@@ -357,7 +361,7 @@ export default function DashboardAnalytics({ darkMode = true }) {
         </div>
       </div>
 
-      {/* ── KPI Stat Cards ── */}
+      <h2 style={sectionHeading}>Selected period · {selectedDates}</h2>
       <div style={{
         display: 'grid',
         gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, 1fr)',
@@ -368,7 +372,6 @@ export default function DashboardAnalytics({ darkMode = true }) {
           title="Total Invoices"
           value={totalInvoices}
           change={calcChange(totalInvoices, prevTotalInvoices)}
-          subtitle="from last period"
           sparkData={invoiceSparkline}
           sparkColor={colors.green}
           icon="📊"
@@ -377,7 +380,6 @@ export default function DashboardAnalytics({ darkMode = true }) {
           title="Paid invoices"
           value={formatCurrency(totalSales)}
           change={calcChange(totalSales, prevTotalSales)}
-          subtitle="from last period"
           sparkData={salesSparkline}
           sparkColor={colors.green}
           icon="$"
@@ -386,62 +388,18 @@ export default function DashboardAnalytics({ darkMode = true }) {
           title="New customers"
           value={activeCustomers}
           change={calcChange(activeCustomers, prevActiveCustomers)}
-          subtitle={`${activeCustomers === 1 ? '1 new' : activeCustomers + ' new'} this period`}
           sparkData={customerSparkline}
           sparkColor={colors.green}
           icon="👥"
         />
         <StatCard
-          title="Avg Invoice Value"
-          value={formatCurrency(avgInvoiceValue)}
+          title="Average invoice value"
+          value={avgInvoiceValue === null ? null : formatCurrency(avgInvoiceValue)}
           change={calcChange(avgInvoiceValue, prevAvgValue)}
-          subtitle="per invoice"
-          sparkData={avgSparkline}
+          subtitle={totalInvoices === 1 ? "1 invoice" : totalInvoices + " invoices"}
           sparkColor={colors.green}
           icon="📈"
         />
-      </div>
-
-      {/* ── Revenue Trend + Invoice Count ── */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr',
-        gap: '12px',
-        marginBottom: '24px',
-      }}>
-        {/* Monthly Revenue */}
-        <div style={{ ...cardStyle, padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <div>
-              <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: 0 }}>Paid invoice value</h3>
-              <p style={{ fontSize: '12px', color: colors.textMuted, marginTop: '2px' }}>Last 6 months (paid invoices)</p>
-            </div>
-            <span style={{ fontSize: '18px', fontWeight: '700', color: colors.green }}>{formatCurrency(months.reduce((s, m) => s + m.paid, 0))}</span>
-          </div>
-          <BarChart
-            data={months.map(m => m.paid)}
-            labels={months.map(m => m.label)}
-            colors={months.map(() => colors.green)}
-            height={180}
-          />
-        </div>
-
-        {/* Monthly Invoice Count */}
-        <div style={{ ...cardStyle, padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <div>
-              <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: 0 }}>Invoice Volume</h3>
-              <p style={{ fontSize: '12px', color: colors.textMuted, marginTop: '2px' }}>Last 6 months (all invoices)</p>
-            </div>
-            <span style={{ fontSize: '18px', fontWeight: '700', color: colors.accent }}>{months.reduce((s, m) => s + m.count, 0)}</span>
-          </div>
-          <BarChart
-            data={months.map(m => m.count)}
-            labels={months.map(m => m.label)}
-            colors={months.map(() => colors.accent)}
-            height={180}
-          />
-        </div>
       </div>
 
       {/* ── Status Breakdown + Collection + Top Customers ── */}
@@ -456,7 +414,7 @@ export default function DashboardAnalytics({ darkMode = true }) {
           <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: '0 0 16px' }}>Status Distribution</h3>
           {statusConfig.map(({ key, label, color }) => {
             const count = statusCounts[key] || 0;
-            if (count === 0 && key !== 'paid' && key !== 'draft') return null;
+            if (count === 0) return null;
             return (
               <ProgressBar
                 key={key}
@@ -480,13 +438,17 @@ export default function DashboardAnalytics({ darkMode = true }) {
 
           {/* Collection Rate */}
           <div style={{ marginBottom: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-              <span style={{ fontSize: '12px', color: colors.textMuted }}>Collection Rate</span>
-              <span style={{ fontSize: '14px', fontWeight: '700', color: collectionRate >= 70 ? colors.green : collectionRate >= 40 ? colors.yellow : colors.red }}>{collectionRate.toFixed(0)}%</span>
-            </div>
-            <div style={{ height: '8px', background: colors.bgInput, borderRadius: '4px', overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${collectionRate}%`, background: collectionRate >= 70 ? colors.green : collectionRate >= 40 ? colors.yellow : colors.red, borderRadius: '4px', transition: 'width 0.4s ease' }} />
-            </div>
+            <div style={{ fontSize: 12, color: colors.textMuted, marginBottom: 6 }}>Collection rate</div>
+            {collectionRate === null ? (
+              <p style={{ fontSize: 14, color: colors.textMuted, margin: 0 }}>Nothing billed this period</p>
+            ) : (
+              <>
+                <strong style={{ color: colors.text }}>{collectionRate.toFixed(0)}%</strong>
+                <div style={{ height: 8, background: colors.bgInput, borderRadius: 4, overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: collectionRate + '%', background: colors.accent }} />
+                </div>
+              </>
+            )}
           </div>
 
           {/* Revenue Breakdown */}
@@ -546,7 +508,7 @@ export default function DashboardAnalytics({ darkMode = true }) {
       </div>
 
       {/* ── Revenue by Status ── */}
-      <div style={{ ...cardStyle, padding: '20px', marginBottom: '24px' }}>
+      {totalInvoices > 0 && <div style={{ ...cardStyle, padding: '20px', marginBottom: '24px' }}>
         <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: '0 0 16px' }}>Invoice value by status</h3>
         <div style={{
           display: 'grid',
@@ -573,7 +535,50 @@ export default function DashboardAnalytics({ darkMode = true }) {
             );
           })}
         </div>
+      </div>}
+
+      <h2 style={sectionHeading}>Six-month trends · {trendDates}</h2>
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr',
+        gap: '12px',
+        marginBottom: '24px',
+      }}>
+        {/* Monthly Revenue */}
+        <div style={{ ...cardStyle, padding: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div>
+              <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: 0 }}>Paid invoice value</h3>
+              <p style={{ fontSize: '12px', color: colors.textMuted, marginTop: '2px' }}>Paid invoices issued each month</p>
+            </div>
+            <span style={{ fontSize: '18px', fontWeight: '700', color: colors.green }}>{formatCurrency(months.reduce((s, m) => s + m.paid, 0))}</span>
+          </div>
+          <BarChart
+            data={months.map(m => m.paid)}
+            labels={months.map(m => m.label)}
+            colors={months.map(() => colors.green)}
+            height={180}
+          />
+        </div>
+
+        {/* Monthly Invoice Count */}
+        <div style={{ ...cardStyle, padding: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div>
+              <h3 style={{ fontSize: '14px', fontWeight: '600', color: colors.text, margin: 0 }}>Invoice Volume</h3>
+              <p style={{ fontSize: '12px', color: colors.textMuted, marginTop: '2px' }}>All invoices issued each month</p>
+            </div>
+            <span style={{ fontSize: '18px', fontWeight: '700', color: colors.accent }}>{months.reduce((s, m) => s + m.count, 0)}</span>
+          </div>
+          <BarChart
+            data={months.map(m => m.count)}
+            labels={months.map(m => m.label)}
+            colors={months.map(() => colors.accent)}
+            height={180}
+          />
+        </div>
       </div>
+
     </div>
   );
 }
