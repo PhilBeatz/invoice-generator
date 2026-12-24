@@ -15,6 +15,9 @@ Deno.serve(async (req) => {
   try {
     const user = await verifiedUser(req);
     if (!user) return json({ error: "Sign in to send an invoice" }, 401);
+    if (!user.email || !user.email_confirmed_at) {
+      return json({ error: "Verify your account email before sending invoices so customers can reply to you." }, 403);
+    }
     const { invoiceId, emailId, to, cc, message } = await req.json();
     if (!invoiceId || !emailId || !to) return json({ error: "Missing invoice, attempt or recipient" }, 400);
 
@@ -222,6 +225,7 @@ Deno.serve(async (req) => {
       },
       body: JSON.stringify({
         from: FROM_EMAIL,
+        reply_to: user.email,
         to: [to],
         ...(cc ? { cc: [cc] } : {}),
         subject: `Invoice ${invoiceNumber} from ${businessName} — ${totalAmount}`,

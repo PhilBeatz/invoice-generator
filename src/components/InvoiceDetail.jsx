@@ -1036,14 +1036,18 @@ export default function InvoiceDetail({ darkMode = true, user }) {
                 <ul style={{ fontSize: '12px', color: colors.textMuted, margin: 0, paddingLeft: '20px', lineHeight: '1.8' }}>
                   <li>Professional email with invoice details</li>
                   <li>Secure link to view invoice online</li>
+                  {user?.email_confirmed_at && user.email && <li>Customer replies go to {user.email}</li>}
                   {emailMessage && <li>Your custom message (if provided)</li>}
                 </ul>
               </div>
             </div>
             <div style={{ padding: '16px 24px', borderTop: `1px solid ${colors.border}`, display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
               <button onClick={() => !sending && setShowEmailModal(false)} style={{ padding: '10px 20px', background: colors.bgInput, border: `1px solid ${colors.border}`, borderRadius: '6px', color: colors.text, fontSize: '14px', fontWeight: '500', cursor: 'pointer' }}>Cancel</button>
+              {(!user?.email_confirmed_at || !user?.email) && <p role="status" style={{ color: colors.text }}>
+                Verify your account email before sending so customers can reply to you.
+              </p>}
               {sendError && <p role="alert" style={{ color: colors.red }}>{sendError}</p>}
-              <button onClick={handleSendEmail} disabled={sending || !emailTo.trim()} style={{ padding: '10px 20px', background: !emailTo.trim() ? colors.bgInput : colors.accent, border: 'none', borderRadius: '6px', color: !emailTo.trim() ? colors.textMuted : '#fff', fontSize: '14px', fontWeight: '500', cursor: !emailTo.trim() ? 'not-allowed' : 'pointer' }}>{sending ? 'Sending…' : sendError ? 'Retry email' : 'Send Email'}</button>
+              <button onClick={handleSendEmail} disabled={sending || !emailTo.trim() || !user?.email_confirmed_at || !user?.email} style={{ padding: '10px 20px', background: !emailTo.trim() ? colors.bgInput : colors.accent, border: 'none', borderRadius: '6px', color: !emailTo.trim() ? colors.textMuted : '#fff', fontSize: '14px', fontWeight: '500', cursor: !emailTo.trim() ? 'not-allowed' : 'pointer' }}>{sending ? 'Sending…' : sendError ? 'Retry email' : 'Send Email'}</button>
             </div>
           </div>
         </div>
