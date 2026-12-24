@@ -141,7 +141,7 @@ export default function Header({ darkMode = true, user, supabase }) {
                 <>
                   <Link to="/login" style={{ ...navLinkStyle, fontSize: '13px' }}>Sign In</Link>
                   <Link to="/signup" style={{
-                    padding: '8px 18px', background: colors.accent, color: '#ffffff',
+                    padding: '8px 18px', background: '#245fc4', color: '#ffffff',
                     borderRadius: '6px', border: 'none', textDecoration: 'none',
                     fontSize: '13px', fontWeight: '600', fontFamily: "'Inter', sans-serif",
                     display: 'inline-flex', alignItems: 'center', gap: '6px',
@@ -228,7 +228,7 @@ export default function Header({ darkMode = true, user, supabase }) {
               <>
                 <Link to="/dashboard" onClick={() => setMenuOpen(false)} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '13px 20px',
-                  background: colors.accent, color: '#ffffff', borderRadius: '8px', textDecoration: 'none',
+                  background: '#245fc4', color: '#ffffff', borderRadius: '8px', textDecoration: 'none',
                   fontSize: '15px', fontWeight: '600', fontFamily: "'Inter', sans-serif",
                 }}>Go to Dashboard</Link>
                 <button onClick={handleLogout} style={{
@@ -242,7 +242,7 @@ export default function Header({ darkMode = true, user, supabase }) {
               <>
                 <Link to="/signup" onClick={() => setMenuOpen(false)} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '13px 20px',
-                  background: colors.accent, color: '#ffffff', borderRadius: '8px', textDecoration: 'none',
+                  background: '#245fc4', color: '#ffffff', borderRadius: '8px', textDecoration: 'none',
                   fontSize: '15px', fontWeight: '600', fontFamily: "'Inter', sans-serif", gap: '6px',
                 }}>Start Free Trial <span>→</span></Link>
                 <Link to="/login" onClick={() => setMenuOpen(false)} style={{

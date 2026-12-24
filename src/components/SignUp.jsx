@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { TRIAL_DESCRIPTION } from '../planCatalog';
 import { signupDestination } from '../planSelection';
 import { supabase } from '../supabaseClient';
 
@@ -185,7 +186,7 @@ export default function SignUp({ darkMode = true, choice }) {
             style={{
               display: 'inline-block',
               padding: '14px 32px',
-              background: colors.accent,
+              background: '#245fc4',
               color: '#ffffff',
               borderRadius: '8px',
               textDecoration: 'none',
@@ -236,7 +237,7 @@ export default function SignUp({ darkMode = true, choice }) {
           marginBottom: '32px',
           textAlign: 'center',
         }}>
-          {choice ? '7-day Pro trial. Selected plan: ' + choice.label : 'Get started with Day One Tools'}
+          {TRIAL_DESCRIPTION}{choice && ' Selected plan: ' + choice.label}
         </p>
 
         {/* Google Button */}
@@ -425,7 +426,7 @@ export default function SignUp({ darkMode = true, choice }) {
             style={{
               width: '100%',
               padding: '14px',
-              background: colors.accent,
+              background: '#245fc4',
               color: '#ffffff',
               border: 'none',
               borderRadius: '8px',

@@ -369,7 +369,7 @@ export default function DashboardAdminStats({ darkMode = true }) {
           <div style={{ fontSize: '14px', fontWeight: '600', color: colors.text, marginBottom: '16px' }}>Free Generator Usage</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
-              <div style={{ fontSize: '12px', color: colors.textMuted, fontWeight: '500', marginBottom: '4px' }}>Total Downloads</div>
+              <div style={{ fontSize: '12px', color: colors.textMuted, fontWeight: '500', marginBottom: '4px' }}>Print / PDF attempts</div>
               <div style={{ fontSize: '28px', fontWeight: '700', color: colors.orange }}>{freeStats.total}</div>
             </div>
             <div style={{ display: 'flex', gap: '24px' }}>
@@ -386,7 +386,7 @@ export default function DashboardAdminStats({ darkMode = true }) {
           </div>
         </div>
         <div style={cardStyle}>
-          <div style={{ fontSize: '14px', fontWeight: '600', color: colors.text, marginBottom: '16px' }}>Free Downloads (Last 30 Days)</div>
+          <div style={{ fontSize: '14px', fontWeight: '600', color: colors.text, marginBottom: '16px' }}>Print / PDF attempts (last 30 days)</div>
           <BarChart data={freeDailyValues} labels={freeDailyLabels} colors={freeDailyValues.map(() => colors.orange)} height={180} />
         </div>
       </div>

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import InvoiceBasics from './InvoiceBasics';
+import InvoiceDialog from './InvoiceDialog';
 import { fetchInvoiceById, finalizeInvoice, upsertAutoDraft, fetchCustomers, createCustomer as createCustomerDb, updateCustomer as updateCustomerDb, deleteCustomer as deleteCustomerDb, fetchOrganization } from '../supabaseService';
 import { supabase } from '../supabaseClient';
 
@@ -163,9 +165,27 @@ const formatDateWithFormat = (dateStr, format) => {
 export default function InvoiceGenerator({ darkMode = true, inDashboard = false, user }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [invoice, setInvoice] = useState(defaultInvoice);
-  const [logoPreview, setLogoPreview] = useState(null);
-  const [activeTab, setActiveTab] = useState('business');
+  const editId = searchParams.get('edit');
+  const draftKey = inDashboard ? 'dayonetools_invoice_formstate:' + user.id : 'dayonetools_invoice_formstate';
+  const logoKey = inDashboard ? draftKey + ':logo' : 'dayonetools_logo_formstate';
+  const editKey = editId && user ? 'dayonetools_edit_formstate:' + user.id + ':' + editId : null;
+  const [invoice, setInvoice] = useState(() => {
+    const fresh = { ...defaultInvoice, issueDate: new Date().toISOString().slice(0, 10) };
+    if (editId) return fresh;
+    try {
+      const raw = localStorage.getItem(draftKey) || (!inDashboard && localStorage.getItem('dayonetools_invoice_draft'));
+      const saved = raw && JSON.parse(raw);
+      if (saved && Array.isArray(saved.items)) {
+        return { ...fresh, ...saved, items: saved.items.length ? saved.items : fresh.items };
+      }
+    } catch { /* A fresh invoice is available if browser storage is unavailable. */ }
+    return fresh;
+  });
+  const [logoPreview, setLogoPreview] = useState(() => {
+    try { return editId ? null : localStorage.getItem(logoKey) || (!inDashboard && localStorage.getItem('dayonetools_logo_draft')) || null; } catch { return null; }
+  });
+  const [draftNotice, setDraftNotice] = useState('');
+  const [validationErrors, setValidationErrors] = useState([]);
   const [isDragging, setIsDragging] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -183,7 +203,11 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
   
   // Customer Manager state
   const [showCustomerModal, setShowCustomerModal] = useState(false);
-  const [customers, setCustomers] = useState([]);
+  const [customers, setCustomers] = useState(() => {
+    if (inDashboard) return [];
+    try { return JSON.parse(localStorage.getItem('dayonetools_customers') || '[]') || []; }
+    catch { return []; }
+  });
   const [customerSearch, setCustomerSearch] = useState('');
   const [showAddCustomer, setShowAddCustomer] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
@@ -195,11 +219,6 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
   useEffect(() => {
     if (inDashboard && user) {
       fetchCustomers().then(data => setCustomers(data)).catch(e => console.error('Error loading customers:', e));
-    } else {
-      const savedCustomers = localStorage.getItem('dayonetools_customers');
-      if (savedCustomers) {
-        setCustomers(JSON.parse(savedCustomers));
-      }
     }
   }, [inDashboard, user]);
 
@@ -227,17 +246,16 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
 
   // Edit mode state
   const [isEditMode, setIsEditMode] = useState(false);
+  const [editError, setEditError] = useState(false);
   const [editingInvoiceId, setEditingInvoiceId] = useState(null);
 
   // Product modal states
-  const [showTemporaryProductModal, setShowTemporaryProductModal] = useState(false);
   const [showProductSelectorModal, setShowProductSelectorModal] = useState(false);
   const [showPostDownloadNudge, setShowPostDownloadNudge] = useState(false);
   const [catalogProducts, setCatalogProducts] = useState([]);
   const [productSearch, setProductSearch] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
   const [selectedCatalogProducts, setSelectedCatalogProducts] = useState([]);
-  const [tempProduct, setTempProduct] = useState({ name: '', model: '', price: '', quantity: 1 });
 
   // Load catalog products from Supabase (or localStorage for non-dashboard)
   useEffect(() => {
@@ -259,19 +277,18 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
     if (!editId) return;
     fetchInvoiceById(editId).then(parsed => {
       // Check if we have unsaved edits in sessionStorage
-      const savedEdit = sessionStorage.getItem('dayonetools_edit_formstate');
+      const savedEdit = sessionStorage.getItem(editKey) || sessionStorage.getItem('dayonetools_edit_formstate');
       if (savedEdit) {
         try {
           const savedParsed = JSON.parse(savedEdit);
           // Only use saved state if it's for the same invoice
-          if (savedParsed.invoiceNumber === parsed.invoiceNumber) {
+          if (savedParsed.id === parsed.id || (!savedParsed.id && savedParsed.invoiceNumber === parsed.invoiceNumber)) {
             setInvoice(prev => ({
               ...prev,
               ...savedParsed,
               items: savedParsed.items || [{ id: 1, description: '', sku: '', quantity: 1, price: 0, hours: 1, rate: 0 }],
             }));
-            if (savedParsed.logoPreview) setLogoPreview(savedParsed.logoPreview);
-            else if (parsed.logoPreview) setLogoPreview(parsed.logoPreview);
+            setLogoPreview('logoPreview' in savedParsed ? savedParsed.logoPreview : parsed.logoPreview || null);
             setIsEditMode(true);
             setEditingInvoiceId(parsed.id);
             return;
@@ -287,77 +304,52 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
       if (parsed.logoPreview) setLogoPreview(parsed.logoPreview);
       setIsEditMode(true);
       setEditingInvoiceId(parsed.id);
-    }).catch(e => console.error('Failed to load invoice for editing:', e));
+    }).catch(e => { console.error('Failed to load invoice for editing:', e); setEditError(true); });
   }, [searchParams]);
 
-  // Persist invoice form data to survive tab switches, minimizes, and HMR in dev
-  // Save form state on every change
   useEffect(() => {
-    if (isEditMode) {
-      sessionStorage.setItem('dayonetools_edit_formstate', JSON.stringify(invoice));
-    } else {
-      localStorage.setItem('dayonetools_invoice_formstate', JSON.stringify(invoice));
-    }
-  }, [invoice, isEditMode]);
-
-  // Save logo separately (too large for frequent JSON serialization with invoice)
-  useEffect(() => {
-    if (logoPreview && !isEditMode) {
-      localStorage.setItem('dayonetools_logo_formstate', logoPreview);
-    }
-  }, [logoPreview, isEditMode]);
-
-  // Restore form state on mount (runs once)
-  useEffect(() => {
-    // Don't restore if we're in edit mode (edit data is loaded separately)
-    if (isEditMode) return;
-    
-    const savedForm = localStorage.getItem('dayonetools_invoice_formstate');
-    const savedLogo = localStorage.getItem('dayonetools_logo_formstate');
-    if (savedForm) {
-      try {
-        const parsed = JSON.parse(savedForm);
-        // Only restore if there's actual data (not just defaults)
-        const hasData = parsed.businessName || parsed.customerName || 
-          parsed.items?.some(item => item.description || item.price > 0 || item.rate > 0);
-        if (hasData) {
-          setInvoice(prev => ({ ...prev, ...parsed }));
+    if (editId && editingInvoiceId !== editId) return;
+    try {
+      if (editId) {
+        sessionStorage.setItem(editKey, JSON.stringify({ ...invoice, logoPreview }));
+      } else {
+        localStorage.setItem(draftKey, JSON.stringify(invoice));
+        if (logoPreview) localStorage.setItem(logoKey, logoPreview);
+        else localStorage.removeItem(logoKey);
+        if (!inDashboard) {
+          localStorage.removeItem('dayonetools_invoice_draft');
+          localStorage.removeItem('dayonetools_logo_draft');
         }
-      } catch (e) {
-        console.error('Failed to restore form state:', e);
+      }
+      setDraftNotice('Draft saved on this device');
+    } catch {
+      setDraftNotice('Browser storage is unavailable. Keep this page open.');
+    }
+  }, [invoice, logoPreview, editId, editingInvoiceId, draftKey, editKey, logoKey, inDashboard]);
+
+  const clearFormState = () => {
+    if (editKey) {
+      sessionStorage.removeItem(editKey);
+      sessionStorage.removeItem('dayonetools_edit_formstate');
+    } else {
+      localStorage.removeItem(draftKey);
+      localStorage.removeItem(logoKey);
+      if (!inDashboard) {
+        localStorage.removeItem('dayonetools_invoice_draft');
+        localStorage.removeItem('dayonetools_logo_draft');
       }
     }
-    if (savedLogo) {
-      setLogoPreview(savedLogo);
-    }
-  }, []);
-
-  // Clear form state when invoice is successfully saved/created
-  const clearFormState = () => {
-    localStorage.removeItem('dayonetools_invoice_formstate');
-    localStorage.removeItem('dayonetools_logo_formstate');
-    sessionStorage.removeItem('dayonetools_edit_formstate');
   };
 
-  // Load draft invoice from localStorage (for mobile back button)
-  useEffect(() => {
-    const savedDraft = localStorage.getItem('dayonetools_invoice_draft');
-    const savedLogo = localStorage.getItem('dayonetools_logo_draft');
-    if (savedDraft) {
-      try {
-        const parsed = JSON.parse(savedDraft);
-        setInvoice(prev => ({ ...prev, ...parsed }));
-        // Clear the draft after loading
-        localStorage.removeItem('dayonetools_invoice_draft');
-      } catch (e) {
-        console.error('Failed to load draft:', e);
-      }
-    }
-    if (savedLogo) {
-      setLogoPreview(savedLogo);
-      localStorage.removeItem('dayonetools_logo_draft');
-    }
-  }, []);
+  function startOver() {
+    if (!window.confirm('Start a new invoice and clear this draft?')) return;
+    clearFormState();
+    setInvoice({ ...defaultInvoice, issueDate: new Date().toISOString().slice(0, 10) });
+    setLogoPreview(null);
+    setShowPreview(false);
+    setValidationErrors([]);
+    setShowPostDownloadNudge(false);
+  }
 
   // Save customers to localStorage when changed (non-dashboard only)
   useEffect(() => {
@@ -396,12 +388,23 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
 
   const currencySymbol = currencies.find(c => c.code === invoice.currency)?.symbol || '$';
   const templateStyles = getTemplateStyles(selectedTemplate);
-  const updateField = (field, value) => setInvoice(prev => ({ ...prev, [field]: value }));
-  const updateItem = (id, field, value) => setInvoice(prev => ({ ...prev, items: prev.items.map(item => item.id === id ? { ...item, [field]: value } : item) }));
-  const addItem = () => { 
-    const newId = Math.max(...invoice.items.map(i => i.id)) + 1; 
-    setInvoice(prev => ({ ...prev, items: [...prev.items, { id: newId, description: '', sku: '', quantity: 1, price: 0, hours: 1, rate: 0 }] })); 
+  const updateField = (field, value) => {
+    setValidationErrors([]);
+    setInvoice(prev => ({ ...prev, [field]: value }));
   };
+  const updateItem = (id, field, value) => {
+    setValidationErrors([]);
+    setInvoice(prev => ({ ...prev, items: prev.items.map(item => item.id === id ? { ...item, [field]: value } : item) }));
+  };
+  function addItem() {
+    setInvoice(prev => ({ ...prev, items: [...prev.items, { ...defaultInvoice.items[0], id: crypto.randomUUID() }] }));
+  }
+
+  function changeMode(mode) {
+    setInvoice(prev => ({ ...prev, invoiceMode: mode, items: prev.items.map(item => mode === 'hours'
+      ? { ...item, hours: item.quantity, rate: item.price }
+      : { ...item, quantity: item.hours, price: item.rate }) }));
+  }
   const removeItem = (id) => { if (invoice.items.length > 1) setInvoice(prev => ({ ...prev, items: prev.items.filter(item => item.id !== id) })); };
   
   // Payment Methods functions
@@ -537,7 +540,7 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
   const shippingAmount = invoice.shippingCost || 0;
   const total = invoice.taxIncluded ? afterDiscount + shippingAmount : afterDiscount + taxAmount + shippingAmount;
 
-  const formatCurrency = (amount) => `${currencySymbol}${amount.toFixed(2)}`;
+  const formatCurrency = (amount) => `${currencySymbol}${(Number(amount) || 0).toFixed(2)}`;
   const formatDate = (dateStr) => { 
     if (!dateStr) return ''; 
     // Parse the date string as local time (not UTC) to avoid timezone issues
@@ -618,36 +621,22 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
       errors.push('Customer name is required');
     }
     
-    // Product/Service validation - at least one item with description and amount
-    const validItems = invoice.items.filter(item => {
-      const hasDescription = item.description?.trim();
-      const hasAmount = invoice.invoiceMode === 'products' 
-        ? (item.quantity > 0 && item.price > 0)
-        : (item.hours > 0 && item.rate > 0);
-      return hasDescription && hasAmount;
+    invoice.items.forEach((item, i) => {
+      const hourly = invoice.invoiceMode === 'hours';
+      if (!item.description?.trim()) errors.push(`Enter a description for line ${i + 1}.`);
+      if (!(Number(hourly ? item.hours : item.quantity) > 0)) errors.push(`Enter a positive ${hourly ? 'hour count' : 'quantity'} for line ${i + 1}.`);
+      if (!(Number(hourly ? item.rate : item.price) > 0)) errors.push(`Enter a positive ${hourly ? 'hourly rate' : 'unit price'} for line ${i + 1}.`);
     });
-    
-    if (validItems.length === 0) {
-      errors.push('At least one product/service with description and price is required');
-    }
-    
     return errors;
   };
 
   const downloadPDF = () => {
-    // Track free invoice generator usage (non-dashboard users)
-    if (!inDashboard) {
-      supabase.from('free_invoice_events').insert({ event: 'pdf_download' }).then(() => {});
-      // Show signup nudge for logged-out users after PDF generation
-      if (!user) {
-        setTimeout(() => setShowPostDownloadNudge(true), 1200);
-      }
-    }
-
-    // Save current state to localStorage before showing PDF (for mobile back button)
-    if (isMobile) {
-      localStorage.setItem('dayonetools_invoice_draft', JSON.stringify(invoice));
-      localStorage.setItem('dayonetools_logo_draft', logoPreview || '');
+    const errors = validateInvoice();
+    setValidationErrors(errors);
+    if (errors.length) {
+      setShowPreview(false);
+      requestAnimationFrame(() => document.getElementById('invoice-errors')?.focus());
+      return;
     }
 
     // Use template styles and translations for dashboard users
@@ -816,6 +805,8 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
 
     // Create a hidden iframe for printing
     const printFrame = document.createElement('iframe');
+    printFrame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+    printFrame.title = 'Printable invoice';
     printFrame.style.position = 'fixed';
     printFrame.style.right = '0';
     printFrame.style.bottom = '0';
@@ -827,30 +818,22 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
     const frameDoc = printFrame.contentWindow || printFrame.contentDocument;
     const doc = frameDoc.document || frameDoc;
     
+    printFrame.onload = () => {
+      printFrame.onload = null;
+      setTimeout(() => {
+        const frame = printFrame.contentWindow;
+        if (!frame) return;
+        if (!inDashboard) supabase.from('free_invoice_events').insert({ event: 'pdf_download' }).then(() => {});
+        frame.focus();
+        frame.print();
+        if (!user && !inDashboard) setShowPostDownloadNudge(true);
+        setTimeout(() => printFrame.remove(), 1000);
+      }, 300);
+    };
     doc.open();
     doc.write(htmlContent);
     doc.close();
-
-    // Wait for content to load then print
-    printFrame.onload = () => {
-      setTimeout(() => {
-        printFrame.contentWindow.focus();
-        printFrame.contentWindow.print();
-        // Remove iframe after print dialog closes
-        setTimeout(() => {
-          document.body.removeChild(printFrame);
-        }, 1000);
-      }, 500);
-    };
   };
-
-  const tabs = [
-    { id: 'business', label: 'Company', icon: '🏢' },
-    { id: 'customer', label: 'Customer', icon: '👤' },
-    { id: 'invoice', label: 'Invoice', icon: '📄' },
-    { id: 'items', label: 'Products', icon: '📦' },
-    { id: 'payment', label: 'Payment', icon: '💳' },
-  ];
 
   const colors = darkMode ? {
     bg: '#0f1419',
@@ -916,32 +899,12 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
       return;
     }
 
-    // Calculate totals
-    const subtotal = invoice.items.reduce((sum, item) => {
-      const amount = invoice.invoiceMode === 'products' 
-        ? (item.quantity || 0) * (item.price || 0)
-        : (item.hours || 0) * (item.rate || 0);
-      return sum + amount;
-    }, 0);
-    
-    const shipping = parseFloat(invoice.shippingCost) || 0;
-    const discount = parseFloat(invoice.discount) || 0;
-    
-    let taxAmount = 0;
-    if (invoice.taxType === 'percent') {
-      taxAmount = (subtotal - discount + shipping) * ((parseFloat(invoice.taxRate) || 0) / 100);
-    } else {
-      taxAmount = parseFloat(invoice.taxRate) || 0;
-    }
-    
-    const total = subtotal + shipping - discount + taxAmount;
-
     const invoiceData = {
       ...invoice,
       logoPreview,
       subtotal,
-      shippingAmount: shipping,
-      discount,
+      shippingAmount,
+      discount: discountAmount,
       taxAmount,
       total,
       status: 'draft',
@@ -977,11 +940,18 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
     }
   };
 
+  if (editId && !editingInvoiceId) {
+    return <p role="status" style={{ color: colors.text, padding: 24 }}>
+      {editError ? 'Unable to open this invoice. Refresh to try again.' : 'Loading invoice…'}
+    </p>;
+  }
+
   const showEditPanel = !isMobile || !showPreview;
   const showPreviewPanel = !isMobile || showPreview;
 
   return (
-    <div style={{ background: colors.bg, fontFamily: "'Inter', sans-serif", paddingBottom: '40px' }}>
+    <div style={{ '--invoice-text': colors.text, '--invoice-input': colors.bgInput, '--invoice-border': colors.border,
+      '--invoice-link': darkMode ? '#93c5fd' : '#1d4ed8', background: colors.bg, fontFamily: "'Inter', sans-serif", paddingBottom: '40px' }}>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
         * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -1004,6 +974,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
 
       {/* Customer Manager Modal */}
       {showCustomerModal && (
+        <InvoiceDialog title="Saved customers" close={() => { setShowAddCustomer(false); setShowCustomerModal(false); }}>
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
           <div style={{ background: colors.bg, borderRadius: '12px', width: '100%', maxWidth: '500px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', border: `1px solid ${colors.border}` }}>
             {/* Modal Header */}
@@ -1138,51 +1109,12 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
             </div>
           </div>
         </div>
+        </InvoiceDialog>
       )}
 
-      {/* Hero Header - hidden when in dashboard */}
-      {!inDashboard && (
-      <div style={{ background: colors.bg, padding: isMobile ? '30px 16px 20px' : '40px 20px 30px', textAlign: 'center' }}>
-        <h1 style={{ 
-          fontSize: isMobile ? '28px' : '48px', 
-          fontWeight: '800', 
-          color: colors.text, 
-          marginBottom: '12px',
-          letterSpacing: '-1px'
-        }}>
-          Free Invoice Generator
-        </h1>
-        <p style={{ 
-          color: colors.textMuted, 
-          fontSize: isMobile ? '14px' : '18px', 
-          maxWidth: '700px', 
-          margin: '0 auto',
-          lineHeight: '1.6',
-          padding: '0 8px'
-        }}>
-          Use our free online invoice generator to create professional invoices in seconds — no signup required. Customize, and download a PDF invoice for your business needs.
-        </p>
-        {!user && (
-          <Link to="/signup" style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginTop: '20px',
-            padding: '12px 32px',
-            background: colors.accent,
-            color: '#fff',
-            fontSize: '16px',
-            fontWeight: '600',
-            borderRadius: '8px',
-            textDecoration: 'none',
-            fontFamily: "'Inter', sans-serif",
-            transition: 'opacity 0.2s',
-          }}>
-            Sign Up Free — Access Your Dashboard
-          </Link>
-        )}
-      </div>
-      )}
+      {!inDashboard && <header style={{ maxWidth: 1600, margin: '0 auto', padding: '20px 24px 14px', color: colors.text }}>
+        <h1 style={{ fontSize: 'clamp(24px, 3vw, 36px)', letterSpacing: '-0.04em' }}>Free invoice generator</h1>
+      </header>}
 
       {/* Dashboard Header - shown when in dashboard */}
       {inDashboard && (
@@ -1475,60 +1407,19 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
             minWidth: isMobile ? '100%' : '400px', 
             flex: isMobile ? '1 1 100%' : '1 1 600px'
           }}>
-            <div style={{ padding: '16px 20px', borderBottom: `1px solid ${colors.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ fontSize: '16px' }}>📋</span>
-                <span style={{ fontSize: '15px', fontWeight: '600', color: colors.text }}>Invoice Details</span>
-              </div>
+            {validationErrors.length > 0 && <div id="invoice-errors" tabIndex={-1} role="alert" style={{ color: colors.text, padding: 16 }}>
+              <strong>Complete your invoice before exporting</strong>
+              <ul style={{ paddingLeft: 22 }}>{validationErrors.map(error => <li key={error}>{error}</li>)}</ul>
+            </div>}
+            <InvoiceBasics invoice={invoice} updateField={updateField} updateItem={updateItem} addItem={addItem}
+              removeItem={removeItem} changeMode={changeMode} chooseCustomer={() => setShowCustomerModal(true)}
+              chooseProducts={() => setShowProductSelectorModal(true)} />
+            <div style={{ padding: '0 20px 10px', color: colors.textMuted, fontSize: 13, display: 'flex', gap: 12, alignItems: 'center' }}>
+              <span>{draftNotice}</span>{!editId && <button className="invoice-text-action" onClick={startOver}>Start over</button>}
             </div>
-            
-            <div style={{ display: 'flex', borderBottom: `1px solid ${colors.border}`, padding: '12px 16px', gap: '6px', flexWrap: isMobile ? 'wrap' : 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', background: colors.bgInput }}>
-              {tabs.map(tab => (
-                <button 
-                  key={tab.id} 
-                  className="tab-btn"
-                  onClick={() => setActiveTab(tab.id)} 
-                  style={{ 
-                    padding: '9px 16px', 
-                    background: activeTab === tab.id ? colors.accent : 'transparent', 
-                    border: 'none',
-                    fontSize: '13px', 
-                    fontWeight: '500', 
-                    color: activeTab === tab.id ? '#ffffff' : colors.textMuted, 
-                    cursor: 'pointer', 
-                    borderRadius: '6px',
-                    whiteSpace: 'nowrap', 
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    flexShrink: 0,
-                    transition: 'all 0.15s',
-                  }}>
-                  <span style={{ fontSize: '13px' }}>{tab.icon}</span> {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div style={{ padding: '24px' }}>
-              {activeTab === 'business' && (
+            <div>
+              <details className="invoice-option"><summary>Company details and branding</summary>
                 <div style={{ display: 'grid', gap: '24px' }}>
-                  {/* Section Header */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <div>
-                      <h3 style={{ fontSize: '18px', fontWeight: '600', color: colors.text, margin: 0 }}>Company Information</h3>
-                      <p style={{ fontSize: '13px', color: colors.textMuted, marginTop: '4px' }}>Your organization details for invoices</p>
-                    </div>
-                  </div>
-
-                  {/* Company Name */}
-                  <div>
-                    <label style={labelStyle}>Company Name</label>
-                    <div style={{ position: 'relative' }}>
-                      <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: colors.textMuted, fontSize: '14px' }}>🏢</span>
-                      <input style={{ ...inputStyle, paddingLeft: '42px' }} placeholder="Your Company Name" value={invoice.businessName} onChange={(e) => updateField('businessName', e.target.value)} />
-                    </div>
-                  </div>
-
                   {/* Address */}
                   <div>
                     <label style={labelStyle}>Address</label>
@@ -1664,75 +1555,10 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
                     </div>
                   </div>
                 </div>
-              )}
+              </details>
 
-              {activeTab === 'customer' && (
+              <details className="invoice-option"><summary>Customer details</summary>
                 <div style={{ display: 'grid', gap: '16px' }}>
-                  <div style={{ marginBottom: '4px' }}>
-                    <span style={{ fontSize: '15px', fontWeight: '600', color: colors.text }}>Select Customer</span>
-                    <p style={{ fontSize: '13px', color: colors.textMuted, marginTop: '4px' }}>Manage customer in your invoice</p>
-                  </div>
-                  
-                  {/* Select Customer Button */}
-                  <button 
-                    onClick={() => setShowCustomerModal(true)}
-                    style={{ 
-                      width: '100%', 
-                      padding: '14px', 
-                      background: colors.bgInput, 
-                      color: colors.textMuted, 
-                      border: `1px dashed ${colors.border}`, 
-                      borderRadius: '6px', 
-                      fontWeight: '500', 
-                      fontSize: '14px', 
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '8px'
-                    }}>
-                    👥 Select Customer
-                  </button>
-
-                  {/* No customer selected empty state */}
-                  {!invoice.customerName && (
-                    <div style={{ 
-                      border: `1px dashed ${colors.border}`, 
-                      borderRadius: '6px', 
-                      padding: '28px', 
-                      textAlign: 'center',
-                      background: colors.bgInput,
-                    }}>
-                      <div style={{ fontSize: '24px', marginBottom: '8px', opacity: 0.5 }}>👤</div>
-                      <div style={{ fontSize: '13px', fontWeight: '500', color: colors.text, marginBottom: '4px' }}>No customer selected</div>
-                      <div style={{ fontSize: '11px', color: colors.textMuted, marginBottom: '12px' }}>Choose a customer from your list to add their details to this invoice.</div>
-                      <button 
-                        onClick={() => setShowCustomerModal(true)}
-                        style={{ 
-                          padding: '8px 14px', 
-                          background: colors.green, 
-                          color: '#fff', 
-                          border: 'none', 
-                          borderRadius: '6px', 
-                          fontWeight: '500', 
-                          fontSize: '12px', 
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px'
-                        }}>
-                        + Select Customer
-                      </button>
-                    </div>
-                  )}
-
-                  {invoice.customerName && (
-                    <>
-                      <div>
-                        <label style={labelStyle}>Customer | Company Name</label>
-                        <input style={inputStyle} placeholder="Customer | Company Name" value={invoice.customerName} onChange={(e) => updateField('customerName', e.target.value)} />
-                      </div>
-                      
                       <div>
                         <label style={labelStyle}>Identifier Number</label>
                         <input style={inputStyle} placeholder="Identifier Number" value={invoice.customerIdentifier} onChange={(e) => updateField('customerIdentifier', e.target.value)} />
@@ -1759,12 +1585,11 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
                           <input style={inputStyle} placeholder="Email" value={invoice.customerEmail} onChange={(e) => updateField('customerEmail', e.target.value)} />
                         </div>
                       </div>
-                    </>
-                  )}
-                </div>
-              )}
 
-              {activeTab === 'invoice' && (
+                </div>
+              </details>
+
+              <details className="invoice-option"><summary>Invoice dates, currency and notes</summary>
                 <div style={{ display: 'grid', gap: '12px' }}>
                   {/* Invoice Number with Generate Button */}
                   <div>
@@ -1874,213 +1699,10 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
                     </div>
                   </div>
                 </div>
-              )}
+              </details>
 
-              {activeTab === 'items' && (
+              <details className="invoice-option"><summary>Tax, shipping and discount</summary>
                 <div>
-                  {/* Selected Products Header */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
-                    <div>
-                      <h3 style={{ fontSize: '16px', fontWeight: '600', color: colors.text, margin: 0 }}>Selected Products</h3>
-                      <p style={{ fontSize: '13px', color: colors.textMuted, marginTop: '4px' }}>Manage products in your invoice</p>
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button 
-                        onClick={() => setShowTemporaryProductModal(true)}
-                        style={{ 
-                          padding: '8px 14px', 
-                          background: colors.bgInput, 
-                          color: colors.text, 
-                          border: `1px solid ${colors.border}`, 
-                          borderRadius: '6px', 
-                          fontWeight: '500', 
-                          fontSize: '13px', 
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px'
-                        }}>
-                        + Add Temporary
-                      </button>
-                      <button 
-                        onClick={() => setShowProductSelectorModal(true)}
-                        style={{ 
-                          padding: '8px 14px', 
-                          background: colors.green, 
-                          color: '#fff', 
-                          border: 'none', 
-                          borderRadius: '6px', 
-                          fontWeight: '500', 
-                          fontSize: '13px', 
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px'
-                        }}>
-                        + Add Product
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Products List or Empty State */}
-                  {invoice.items.length === 0 || (invoice.items.length === 1 && !invoice.items[0].description) ? (
-                    <div style={{ 
-                      border: `1px dashed ${colors.border}`, 
-                      borderRadius: '8px', 
-                      padding: '40px 20px', 
-                      textAlign: 'center',
-                      background: colors.bgInput,
-                      marginBottom: '20px',
-                    }}>
-                      <div style={{ fontSize: '16px', fontWeight: '600', color: colors.text, marginBottom: '8px' }}>No products selected</div>
-                      <div style={{ fontSize: '13px', color: colors.textMuted, marginBottom: '16px' }}>
-                        Add products from your catalog or create temporary products<br/>to get started with your invoice
-                      </div>
-                      <button 
-                        onClick={() => setShowProductSelectorModal(true)}
-                        style={{ 
-                          padding: '10px 20px', 
-                          background: colors.green, 
-                          color: '#fff', 
-                          border: 'none', 
-                          borderRadius: '6px', 
-                          fontWeight: '500', 
-                          fontSize: '14px', 
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px'
-                        }}>
-                        + Add Product
-                      </button>
-                    </div>
-                  ) : (
-                    /* Products Table */
-                    <div style={{ 
-                      border: `1px solid ${colors.border}`, 
-                      borderRadius: '8px', 
-                      overflow: 'hidden',
-                      marginBottom: '20px',
-                    }}>
-                      {/* Table Header */}
-                      <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: '2fr 1fr 80px 100px 40px',
-                        gap: '12px',
-                        padding: '12px 16px',
-                        background: colors.bgInput,
-                        borderBottom: `1px solid ${colors.border}`,
-                        fontSize: '11px',
-                        fontWeight: '600',
-                        color: colors.textMuted,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px',
-                      }}>
-                        <div>Product</div>
-                        <div style={{ textAlign: 'center' }}>Qty</div>
-                        <div style={{ textAlign: 'right' }}>Unit Price</div>
-                        <div style={{ textAlign: 'right' }}>Amount</div>
-                        <div></div>
-                      </div>
-
-                      {/* Product Rows */}
-                      {invoice.items.filter(item => item.description).map((item, idx) => (
-                        <div key={item.id} style={{
-                          display: 'grid',
-                          gridTemplateColumns: '2fr 1fr 80px 100px 40px',
-                          gap: '12px',
-                          padding: '12px 16px',
-                          borderBottom: `1px solid ${colors.border}`,
-                          alignItems: 'center',
-                        }}>
-                          <div>
-                            <div style={{ fontSize: '14px', fontWeight: '500', color: colors.text }}>{item.description}</div>
-                            {item.sku && <div style={{ fontSize: '12px', color: colors.textMuted }}>SKU: {item.sku}</div>}
-                          </div>
-                          <div style={{ textAlign: 'center' }}>
-                            <input 
-                              type="number" 
-                              min="1" 
-                              value={item.quantity} 
-                              onChange={(e) => updateItem(item.id, 'quantity', parseInt(e.target.value) || 1)}
-                              style={{ 
-                                width: '60px', 
-                                padding: '6px 8px', 
-                                background: colors.bgInput, 
-                                border: `1px solid ${colors.border}`, 
-                                borderRadius: '4px', 
-                                color: colors.text, 
-                                fontSize: '13px', 
-                                textAlign: 'center' 
-                              }}
-                            />
-                          </div>
-                          <div style={{ textAlign: 'right' }}>
-                            <input 
-                              type="number" 
-                              min="0" 
-                              step="0.01"
-                              value={item.price || ''} 
-                              onChange={(e) => updateItem(item.id, 'price', parseFloat(e.target.value) || 0)}
-                              placeholder="0.00"
-                              style={{ 
-                                width: '75px', 
-                                padding: '6px 8px', 
-                                background: colors.bgInput, 
-                                border: `1px solid ${colors.border}`, 
-                                borderRadius: '4px', 
-                                color: colors.text, 
-                                fontSize: '13px', 
-                                textAlign: 'right' 
-                              }}
-                            />
-                          </div>
-                          <div style={{ textAlign: 'right', fontSize: '14px', fontWeight: '600', color: colors.text }}>
-                            ${((item.quantity || 1) * (item.price || 0)).toFixed(2)}
-                          </div>
-                          <div>
-                            <button 
-                              onClick={() => removeItem(item.id)}
-                              style={{ 
-                                padding: '6px 8px', 
-                                background: 'transparent', 
-                                border: 'none', 
-                                color: colors.red, 
-                                cursor: 'pointer',
-                                fontSize: '14px',
-                              }}
-                            >
-                              🗑️
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-
-                      {/* Add Products Button Row */}
-                      <div style={{ padding: '12px 16px' }}>
-                        <button 
-                          onClick={() => setShowProductSelectorModal(true)}
-                          style={{ 
-                            width: '100%',
-                            padding: '12px', 
-                            background: colors.green, 
-                            color: '#fff', 
-                            border: 'none', 
-                            borderRadius: '6px', 
-                            fontWeight: '500', 
-                            fontSize: '14px', 
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '6px'
-                          }}>
-                          + Add Products
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
                   {/* Shipping & Discount */}
                   <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
                     <div>
@@ -2153,50 +1775,11 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
                   {/* Divider */}
                   <div style={{ borderTop: `1px solid ${colors.border}`, margin: '20px 0' }}></div>
 
-                  {/* Invoice Mode Toggle */}
-                  <div>
-                    <label style={labelStyle}>Invoice Mode:</label>
-                    <div style={{ display: 'flex', borderRadius: '6px', overflow: 'hidden', border: `1px solid ${colors.border}`, width: 'fit-content' }}>
-                      <button 
-                        className="mode-btn"
-                        onClick={() => updateField('invoiceMode', 'products')}
-                        style={{ 
-                          padding: '10px 20px', 
-                          background: invoice.invoiceMode === 'products' ? colors.green : colors.bgInput,
-                          color: invoice.invoiceMode === 'products' ? '#fff' : colors.textMuted,
-                          border: 'none',
-                          fontWeight: '500',
-                          fontSize: '13px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          cursor: 'pointer',
-                        }}>
-                        📦 Products
-                      </button>
-                      <button 
-                        className="mode-btn"
-                        onClick={() => updateField('invoiceMode', 'hours')}
-                        style={{ 
-                          padding: '10px 20px', 
-                          background: invoice.invoiceMode === 'hours' ? colors.green : colors.bgInput,
-                          color: invoice.invoiceMode === 'hours' ? '#fff' : colors.textMuted,
-                          border: 'none',
-                          fontWeight: '500',
-                          fontSize: '13px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          cursor: 'pointer',
-                        }}>
-                        ⏱️ Hours
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
 
-              {activeTab === 'payment' && (
+                </div>
+              </details>
+
+              <details className="invoice-option"><summary>Payment instructions</summary>
                 <div>
                   <div style={{ marginBottom: '4px' }}>
                     <span style={{ fontSize: '15px', fontWeight: '600', color: colors.text }}>Payment Methods</span>
@@ -2307,7 +1890,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
                     </div>
                   )}
                 </div>
-              )}
+              </details>
             </div>
           </div>
         )}
@@ -2329,7 +1912,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
                 <span style={{ fontSize: '15px', fontWeight: '600', color: colors.text }}>Invoice Preview</span>
               </div>
               <button onClick={downloadPDF} style={{ padding: '10px 18px', background: colors.accent, color: '#ffffff', border: 'none', borderRadius: '6px', fontWeight: '500', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                📥 Download PDF
+                Print / Save PDF
               </button>
             </div>
             
@@ -2533,176 +2116,6 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
         </div>
       </div>
 
-      {/* Add Temporary Product Modal */}
-      {showTemporaryProductModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          background: 'rgba(0,0,0,0.7)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 2000,
-          padding: '20px',
-        }}>
-          <div style={{
-            background: colors.bgCard,
-            borderRadius: '12px',
-            border: `1px solid ${colors.border}`,
-            width: '100%',
-            maxWidth: '500px',
-            overflow: 'hidden',
-          }}>
-            {/* Header */}
-            <div style={{
-              padding: '20px 24px',
-              borderBottom: `1px solid ${colors.border}`,
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}>
-              <div>
-                <h2 style={{ fontSize: '18px', fontWeight: '600', color: colors.green, margin: 0 }}>Add Temporary Product</h2>
-                <p style={{ fontSize: '13px', color: colors.textMuted, marginTop: '4px' }}>Add a product that will only exist in this invoice without saving it to your product catalog.</p>
-              </div>
-              <button
-                onClick={() => { setShowTemporaryProductModal(false); setTempProduct({ name: '', model: '', price: '', quantity: 1 }); }}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: colors.textMuted,
-                  fontSize: '20px',
-                  cursor: 'pointer',
-                }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Form */}
-            <div style={{ padding: '24px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: '500', color: colors.textMuted, marginBottom: '6px' }}>
-                    <span style={{ marginRight: '6px' }}>🏷️</span>Product Name
-                  </label>
-                  <input
-                    style={{ ...inputStyle, background: colors.bgInput }}
-                    placeholder="Enter product name"
-                    value={tempProduct.name}
-                    onChange={(e) => setTempProduct({ ...tempProduct, name: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: '500', color: colors.textMuted, marginBottom: '6px' }}>
-                    <span style={{ marginRight: '6px' }}>#</span>Model (Optional)
-                  </label>
-                  <input
-                    style={{ ...inputStyle, background: colors.bgInput }}
-                    placeholder="Enter product model"
-                    value={tempProduct.model}
-                    onChange={(e) => setTempProduct({ ...tempProduct, model: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: '500', color: colors.textMuted, marginBottom: '6px' }}>
-                    <span style={{ marginRight: '6px' }}>$</span>Price
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    style={{ ...inputStyle, background: colors.bgInput }}
-                    placeholder="0.00"
-                    value={tempProduct.price}
-                    onChange={(e) => setTempProduct({ ...tempProduct, price: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: '500', color: colors.textMuted, marginBottom: '6px' }}>
-                    <span style={{ marginRight: '6px' }}>📦</span>Quantity
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    style={{ ...inputStyle, background: colors.bgInput }}
-                    placeholder="1"
-                    value={tempProduct.quantity}
-                    onChange={(e) => setTempProduct({ ...tempProduct, quantity: e.target.value })}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div style={{ padding: '16px 24px', borderTop: `1px solid ${colors.border}`, display: 'flex', gap: '12px' }}>
-              <button
-                onClick={() => { setShowTemporaryProductModal(false); setTempProduct({ name: '', model: '', price: '', quantity: 1 }); }}
-                style={{
-                  flex: 1,
-                  padding: '12px',
-                  background: colors.bgInput,
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: '6px',
-                  color: colors.text,
-                  fontSize: '14px',
-                  fontWeight: '500',
-                  cursor: 'pointer',
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  if (!tempProduct.name || !tempProduct.price) {
-                    alert('Please enter product name and price');
-                    return;
-                  }
-                  const newItem = {
-                    id: Date.now(),
-                    description: tempProduct.name,
-                    sku: tempProduct.model,
-                    quantity: parseInt(tempProduct.quantity) || 1,
-                    price: parseFloat(tempProduct.price) || 0,
-                    hours: 1,
-                    rate: 0,
-                    isTemporary: true,
-                  };
-                  // Replace empty first item or add to list
-                  if (invoice.items.length === 1 && !invoice.items[0].description) {
-                    setInvoice(prev => ({ ...prev, items: [newItem] }));
-                  } else {
-                    setInvoice(prev => ({ ...prev, items: [...prev.items, newItem] }));
-                  }
-                  setShowTemporaryProductModal(false);
-                  setTempProduct({ name: '', model: '', price: '', quantity: 1 });
-                }}
-                style={{
-                  flex: 1,
-                  padding: '12px',
-                  background: colors.green,
-                  border: 'none',
-                  borderRadius: '6px',
-                  color: '#fff',
-                  fontSize: '14px',
-                  fontWeight: '500',
-                  cursor: 'pointer',
-                }}
-              >
-                Add Product
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Select Products from Catalog Modal */}
       {showPostDownloadNudge && !user && !inDashboard && (
         <div style={{
@@ -2755,6 +2168,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
       )}
 
       {showProductSelectorModal && (
+        <InvoiceDialog title="Saved products" close={() => { setSelectedCatalogProducts([]); setProductSearch(''); setShowProductSelectorModal(false); }}>
         <div style={{
           position: 'fixed',
           top: 0,
@@ -2926,25 +2340,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
               >
                 Cancel
               </button>
-              <button
-                onClick={() => { setShowProductSelectorModal(false); setShowTemporaryProductModal(true); }}
-                style={{
-                  padding: '12px 20px',
-                  background: colors.bgInput,
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: '6px',
-                  color: colors.text,
-                  fontSize: '14px',
-                  fontWeight: '500',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                + Add Temporary
-              </button>
-              <button
+              {inDashboard && <button
                 onClick={() => {
                   // Navigate to products page to create a new product
                   setShowProductSelectorModal(false);
@@ -2967,7 +2363,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
                 }}
               >
                 + Create Product
-              </button>
+              </button>}
               <button
                 onClick={() => {
                   // Add selected products to invoice
@@ -2979,7 +2375,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
                     quantity: 1,
                     price: parseFloat(p.price) || 0,
                     hours: 1,
-                    rate: 0,
+                    rate: parseFloat(p.price) || 0,
                     productId: p.id,
                   }));
                   
@@ -3015,6 +2411,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
             </div>
           </div>
         </div>
+        </InvoiceDialog>
       )}
     </div>
   );

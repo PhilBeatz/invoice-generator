@@ -1,17 +1,17 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from './supabaseClient';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import LandingPage from './components/LandingPage';
-import InvoiceGenerator from './components/InvoiceGenerator';
+const InvoiceGenerator = lazy(() => import('./components/InvoiceGenerator'));
 import Contact from './components/Contact';
-import DashboardLayout from './components/DashboardLayout';
+const DashboardLayout = lazy(() => import('./components/DashboardLayout'));
 import Login from './components/Login';
 import SignUp from './components/SignUp';
 import ForgotPassword from './components/ForgotPassword';
-import SharedInvoiceView from './components/SharedInvoiceView';
-import UserGuide from './components/UserGuide';
+const SharedInvoiceView = lazy(() => import('./components/SharedInvoiceView'));
+const UserGuide = lazy(() => import('./components/UserGuide'));
 import PricingPage from './components/PricingPage';
 
 import ResetPassword from './components/ResetPassword';
@@ -81,6 +81,7 @@ export default function App() {
     return <Navigate to={location.hash.slice(1)} replace />;
   }
   return (
+    <Suspense fallback={<p role="status" style={{ padding: 24 }}>Loading…</p>}>
     <Routes>
       {/* Public share route - completely standalone, no header/footer/auth */}
       <Route path="/share/invoice/:token" element={<SharedInvoiceView />} />
@@ -125,5 +126,6 @@ export default function App() {
         </div>
       } />
     </Routes>
+    </Suspense>
   );
 }
