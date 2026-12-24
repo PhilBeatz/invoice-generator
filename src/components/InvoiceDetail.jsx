@@ -34,6 +34,9 @@ export default function InvoiceDetail({ darkMode = true, user }) {
   const [emailTo, setEmailTo] = useState('');
   const [emailMessage, setEmailMessage] = useState('');
   const [emailHistory, setEmailHistory] = useState([]);
+  const [emailAttempt, setEmailAttempt] = useState(null);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
   // More actions
   const [showMoreDropdown, setShowMoreDropdown] = useState(false);
 
@@ -155,19 +158,24 @@ export default function InvoiceDetail({ darkMode = true, user }) {
 
   // Email functions
   const handleSendEmail = async () => {
-    if (!emailTo.trim()) return;
+    const to = emailTo.trim();
+    if (!to || !user || sending) return;
+    const id = emailAttempt?.invoiceId === invoiceId && emailAttempt.to === to &&
+      emailAttempt.message === emailMessage ? emailAttempt.id : crypto.randomUUID();
+    setEmailAttempt({ id, invoiceId, to, message: emailMessage });
+    setSending(true);
+    setSendError('');
     try {
-      if (!user) return;
-      const emailRecord = await sendInvoiceEmail(invoiceId, user.id, {
-        to: emailTo,
-        message: emailMessage,
-        sentBy: 'You',
-      });
-      setEmailHistory(prev => [emailRecord, ...prev]);
-      setShowEmailModal(false); setEmailMessage('');
-    } catch (e) {
-      console.error('Error sending email:', e);
-      alert('Failed to send email. Please try again.');
+      const record = await sendInvoiceEmail(invoiceId, id, { to, message: emailMessage });
+      setEmailHistory(prev => [record, ...prev.filter(entry => entry.id !== id)]);
+      setShowEmailModal(false);
+      setEmailMessage('');
+      setEmailAttempt(null);
+    } catch (error) {
+      setSendError(error.message);
+      try { setEmailHistory(await fetchEmailsForInvoice(invoiceId)); } catch { /* Keep the draft available. */ }
+    } finally {
+      setSending(false);
     }
   };
 
@@ -840,14 +848,21 @@ export default function InvoiceDetail({ darkMode = true, user }) {
           <div style={cardStyle}>
             <h3 style={{ fontSize: '14px', fontWeight: '500', color: colors.text, marginBottom: '8px' }}>Email History</h3>
             {emailHistory.length === 0 ? (
-              <p style={{ fontSize: '13px', color: colors.textMuted, margin: 0 }}>No emails have been sent for this invoice yet.</p>
+              <p style={{ fontSize: '13px', color: colors.textMuted, margin: 0 }}>No email attempts yet.</p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <p style={{ fontSize: '12px', color: colors.textMuted, margin: 0 }}>{emailHistory.length} email{emailHistory.length > 1 ? 's' : ''} sent for this invoice</p>
+                <p style={{ fontSize: '12px', color: colors.textMuted, margin: 0 }}>{emailHistory.length} email{emailHistory.length > 1 ? 's' : ''} in the history for this invoice</p>
                 {emailHistory.map(email => (
                   <div key={email.id} style={{ padding: '10px', background: colors.bgInput, borderRadius: '6px', border: `1px solid ${colors.border}` }}>
                     <div style={{ fontSize: '13px', color: colors.text, fontWeight: '500', marginBottom: '4px' }}>✉️ {email.to}</div>
-                    <span style={{ display: 'inline-block', padding: '2px 8px', background: `${colors.green}20`, color: colors.green, borderRadius: '4px', fontSize: '11px', fontWeight: '500', marginBottom: '4px' }}>{email.type}</span>
+                    <span style={{ display: 'inline-block', padding: '2px 8px', background: `${colors.green}20`, color: colors.green, borderRadius: '4px', fontSize: '11px', fontWeight: '500', marginBottom: '4px' }}>{email.status === 'sent' ? 'Accepted by email provider' : email.status}</span>
+                    {['failed', 'pending'].includes(email.status) && Date.now() - Date.parse(email.sentAt) < 23 * 3600000 && (
+                      <button onClick={() => {
+                        setEmailTo(email.to); setEmailMessage(email.message || '');
+                        setEmailAttempt({ id: email.id, invoiceId, to: email.to, message: email.message || '' });
+                        setSendError(''); setShowEmailModal(true);
+                      }}>Retry email</button>
+                    )}
                     <div style={{ fontSize: '11px', color: colors.textMuted }}>📅 {formatRelativeTime(email.sentAt)} &nbsp; 👤 {email.sentBy}</div>
                   </div>
                 ))}
@@ -997,38 +1012,38 @@ export default function InvoiceDetail({ darkMode = true, user }) {
 
       {/* ===== SEND VIA EMAIL MODAL ===== */}
       {showEmailModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }} onClick={() => setShowEmailModal(false)}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }} onClick={() => !sending && setShowEmailModal(false)}>
           <div style={{ background: colors.bgCard, border: `1px solid ${colors.border}`, borderRadius: '12px', width: '100%', maxWidth: '520px', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 24px', borderBottom: `1px solid ${colors.border}` }}>
               <div>
                 <h2 style={{ fontSize: '18px', fontWeight: '600', color: colors.text, margin: 0 }}>Send Invoice via Email</h2>
-                <p style={{ fontSize: '13px', color: colors.textMuted, marginTop: '4px' }}>Send invoice {invoice.invoiceNumber} to your customer via email with PDF attachment.</p>
+                <p style={{ fontSize: '13px', color: colors.textMuted, marginTop: '4px' }}>Send invoice {invoice.invoiceNumber} to your customer via email with a link to view the invoice.</p>
               </div>
-              <button onClick={() => setShowEmailModal(false)} style={{ background: 'transparent', border: 'none', color: colors.textMuted, fontSize: '20px', cursor: 'pointer' }}>✕</button>
+              <button onClick={() => !sending && setShowEmailModal(false)} style={{ background: 'transparent', border: 'none', color: colors.textMuted, fontSize: '20px', cursor: 'pointer' }}>✕</button>
             </div>
             <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
                 <label style={{ fontSize: '13px', fontWeight: '600', color: colors.text, display: 'block', marginBottom: '6px' }}>Recipient Email</label>
-                <input type="email" value={emailTo} onChange={(e) => setEmailTo(e.target.value)} placeholder="customer@example.com" style={{ width: '100%', padding: '10px 14px', background: colors.bgInput, border: `1px solid ${colors.border}`, borderRadius: '6px', color: colors.text, fontSize: '14px', fontFamily: "'Inter', sans-serif", outline: 'none', boxSizing: 'border-box' }} />
+                <input type="email" disabled={sending} value={emailTo} onChange={(e) => setEmailTo(e.target.value)} placeholder="customer@example.com" style={{ width: '100%', padding: '10px 14px', background: colors.bgInput, border: `1px solid ${colors.border}`, borderRadius: '6px', color: colors.text, fontSize: '14px', fontFamily: "'Inter', sans-serif", outline: 'none', boxSizing: 'border-box' }} />
               </div>
               <div>
                 <label style={{ fontSize: '13px', fontWeight: '600', color: colors.text, display: 'block', marginBottom: '6px' }}>Custom Message (Optional)</label>
-                <textarea value={emailMessage} onChange={(e) => setEmailMessage(e.target.value.slice(0, 500))} placeholder="Thanks for your order." style={{ width: '100%', padding: '10px 14px', background: colors.bgInput, border: `1px solid ${colors.border}`, borderRadius: '6px', color: colors.text, fontSize: '14px', fontFamily: "'Inter', sans-serif", outline: 'none', boxSizing: 'border-box', minHeight: '80px', resize: 'vertical' }} />
+                <textarea disabled={sending} value={emailMessage} onChange={(e) => setEmailMessage(e.target.value.slice(0, 500))} placeholder="Thanks for your order." style={{ width: '100%', padding: '10px 14px', background: colors.bgInput, border: `1px solid ${colors.border}`, borderRadius: '6px', color: colors.text, fontSize: '14px', fontFamily: "'Inter', sans-serif", outline: 'none', boxSizing: 'border-box', minHeight: '80px', resize: 'vertical' }} />
                 <div style={{ fontSize: '11px', color: colors.textMuted, marginTop: '4px' }}>{emailMessage.length}/500 characters</div>
               </div>
               <div style={{ padding: '12px 16px', background: colors.bgInput, border: `1px solid ${colors.border}`, borderRadius: '8px' }}>
                 <p style={{ fontSize: '13px', fontWeight: '600', color: colors.text, marginBottom: '6px' }}>What will be sent:</p>
                 <ul style={{ fontSize: '12px', color: colors.textMuted, margin: 0, paddingLeft: '20px', lineHeight: '1.8' }}>
                   <li>Professional email with invoice details</li>
-                  <li>PDF attachment of the invoice</li>
                   <li>Secure link to view invoice online</li>
                   {emailMessage && <li>Your custom message (if provided)</li>}
                 </ul>
               </div>
             </div>
             <div style={{ padding: '16px 24px', borderTop: `1px solid ${colors.border}`, display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
-              <button onClick={() => setShowEmailModal(false)} style={{ padding: '10px 20px', background: colors.bgInput, border: `1px solid ${colors.border}`, borderRadius: '6px', color: colors.text, fontSize: '14px', fontWeight: '500', cursor: 'pointer' }}>Cancel</button>
-              <button onClick={handleSendEmail} disabled={!emailTo.trim()} style={{ padding: '10px 20px', background: !emailTo.trim() ? colors.bgInput : colors.accent, border: 'none', borderRadius: '6px', color: !emailTo.trim() ? colors.textMuted : '#fff', fontSize: '14px', fontWeight: '500', cursor: !emailTo.trim() ? 'not-allowed' : 'pointer' }}>Send Email</button>
+              <button onClick={() => !sending && setShowEmailModal(false)} style={{ padding: '10px 20px', background: colors.bgInput, border: `1px solid ${colors.border}`, borderRadius: '6px', color: colors.text, fontSize: '14px', fontWeight: '500', cursor: 'pointer' }}>Cancel</button>
+              {sendError && <p role="alert" style={{ color: colors.red }}>{sendError}</p>}
+              <button onClick={handleSendEmail} disabled={sending || !emailTo.trim()} style={{ padding: '10px 20px', background: !emailTo.trim() ? colors.bgInput : colors.accent, border: 'none', borderRadius: '6px', color: !emailTo.trim() ? colors.textMuted : '#fff', fontSize: '14px', fontWeight: '500', cursor: !emailTo.trim() ? 'not-allowed' : 'pointer' }}>{sending ? 'Sending…' : sendError ? 'Retry email' : 'Send Email'}</button>
             </div>
           </div>
         </div>

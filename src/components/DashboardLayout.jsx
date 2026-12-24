@@ -6,6 +6,8 @@ import DashboardPlaceholder from './DashboardPlaceholder';
 import DashboardAnalytics from './DashboardAnalytics';
 import DashboardEmployees from './DashboardEmployees';
 import DashboardPaymentMethods from './DashboardPaymentMethods';
+import { openBilling } from '../billing';
+import PublicPage from './PublicPage';
 import PricingPage from './PricingPage';
 import DashboardSubscription from './DashboardSubscription';
 import DashboardCustomers from './DashboardCustomers';
@@ -208,34 +210,7 @@ export default function DashboardLayout({ darkMode = true, user }) {
           } />
           {/* These routes are always accessible */}
           <Route path="pricing" element={
-            <PricingPage darkMode={darkMode} currentPlan={currentPlan} trialDaysLeft={getTrialDaysLeft()} onSelectPlan={async function(plan, billing) {
-              try {
-                const session = JSON.parse(localStorage.getItem('sb-yeligmxxckhcfubrmuzx-auth-token') || '{}');
-                const accessToken = session.access_token;
-                const userEmail = session.user?.email || user?.email;
-                const userId = session.user?.id || user?.id;
-                
-                const response = await fetch(
-                  'https://yeligmxxckhcfubrmuzx.supabase.co/functions/v1/create-checkout-session',
-                  {
-                    method: 'POST',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      'Authorization': 'Bearer ' + accessToken,
-                    },
-                    body: JSON.stringify({ plan, billing, userId, email: userEmail }),
-                  }
-                );
-                const data = await response.json();
-                if (data.url) {
-                  window.location.href = data.url;
-                } else {
-                  alert('Error creating checkout session: ' + (data.error || 'Unknown error'));
-                }
-              } catch (err) {
-                alert('Error: ' + err.message);
-              }
-            }} />
+            <PricingPage darkMode={darkMode} currentPlan={currentPlan} trialDaysLeft={getTrialDaysLeft()} onSelectPlan={(plan, billing) => openBilling('create-checkout-session', { plan, billing })} />
           } />
           <Route path="subscription" element={
             <DashboardSubscription darkMode={darkMode} />
@@ -243,6 +218,7 @@ export default function DashboardLayout({ darkMode = true, user }) {
           <Route path="settings" element={
             <DashboardSettings darkMode={darkMode} user={user} />
           } />
+          <Route path="*" element={<PublicPage darkMode={darkMode} />} />
         </Routes>
       </div>
     </div>

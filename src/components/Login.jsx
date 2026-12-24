@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { signupDestination } from '../planSelection';
 import { supabase } from '../supabaseClient';
 
-export default function Login({ darkMode = true }) {
+export default function Login({ darkMode = true, choice }) {
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -54,7 +55,7 @@ export default function Login({ darkMode = true }) {
           setError(authError.message);
         }
       } else {
-        navigate('/dashboard');
+        navigate(signupDestination(choice));
       }
     } catch (err) {
       setError('Something went wrong. Please try again.');
@@ -69,7 +70,7 @@ export default function Login({ darkMode = true }) {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: 'https://dayonetools.app/dashboard',
+          redirectTo: window.location.origin + signupDestination(choice),
         },
       });
       if (error) {
@@ -299,7 +300,7 @@ export default function Login({ darkMode = true }) {
           marginTop: '24px',
         }}>
           Don't have an account?{' '}
-          <Link to="/signup" style={{ color: colors.accent, textDecoration: 'none', fontWeight: '600' }}>
+          <Link to={'/signup' + (choice?.query || '')} style={{ color: colors.accent, textDecoration: 'none', fontWeight: '600' }}>
             Sign up
           </Link>
         </p>

@@ -37,7 +37,7 @@ export default function ForgotPassword({ darkMode = true }) {
 
     try {
       const { error: authError } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: 'https://dayonetools.app/login',
+        redirectTo: window.location.origin + '/reset-password',
       });
 
       if (authError) {

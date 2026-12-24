@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { signupDestination } from '../planSelection';
 import { supabase } from '../supabaseClient';
 
-export default function SignUp({ darkMode = true }) {
+export default function SignUp({ darkMode = true, choice }) {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -71,6 +72,7 @@ export default function SignUp({ darkMode = true }) {
         email,
         password,
         options: {
+          emailRedirectTo: window.location.origin + signupDestination(choice),
           data: {
             full_name: fullName,
           },
@@ -99,7 +101,7 @@ export default function SignUp({ darkMode = true }) {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: 'https://dayonetools.app/dashboard',
+          redirectTo: window.location.origin + signupDestination(choice),
         },
       });
       if (error) {
@@ -179,7 +181,7 @@ export default function SignUp({ darkMode = true }) {
           </p>
 
           <Link
-            to="/login"
+            to={'/login' + (choice?.query || '')}
             style={{
               display: 'inline-block',
               padding: '14px 32px',
@@ -234,7 +236,7 @@ export default function SignUp({ darkMode = true }) {
           marginBottom: '32px',
           textAlign: 'center',
         }}>
-          Get started with Day One Tools
+          {choice ? '7-day Pro trial. Selected plan: ' + choice.label : 'Get started with Day One Tools'}
         </p>
 
         {/* Google Button */}
@@ -447,7 +449,7 @@ export default function SignUp({ darkMode = true }) {
           marginTop: '24px',
         }}>
           Already have an account?{' '}
-          <Link to="/login" style={{ color: colors.accent, textDecoration: 'none', fontWeight: '600' }}>
+          <Link to={'/login' + (choice?.query || '')} style={{ color: colors.accent, textDecoration: 'none', fontWeight: '600' }}>
             Log in
           </Link>
         </p>

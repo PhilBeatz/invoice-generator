@@ -293,6 +293,7 @@ const fromDbEmail = (row) => ({
   to: row.recipient_email,
   message: row.custom_message,
   type: row.email_type,
+  status: row.delivery_status || (row.resend_email_id ? 'sent' : 'unconfirmed'),
   sentBy: row.sent_by,
   resendEmailId: row.resend_email_id,
   linkClicks: row.link_clicks,
@@ -310,53 +311,16 @@ export async function fetchEmailsForInvoice(invoiceId) {
   return (data || []).map(fromDbEmail);
 }
 
-export async function sendInvoiceEmail(invoiceId, userId, options = {}) {
-  // 1. Record the email in the database
-  const emailRow = {
-    invoice_id: invoiceId,
-    user_id: userId,
-    recipient_email: options.to,
-    custom_message: options.message || null,
-    email_type: options.type || 'Invoice Sent',
-    sent_by: options.sentBy || 'Owner',
-  };
-
-  const { data: emailRecord, error: dbError } = await supabase
-    .from('invoice_emails')
-    .insert(emailRow)
-    .select()
-    .single();
-  if (dbError) throw dbError;
-
-  // 2. Call the Edge Function to actually send the email via Resend
-  try {
-    const { data: sendResult, error: fnError } = await supabase.functions.invoke('send-invoice-email', {
-      body: {
-        invoiceId,
-        emailId: emailRecord.id,
-        to: options.to,
-        cc: options.cc || null,
-        message: options.message,
-      },
-    });
-
-    if (fnError) {
-      console.error('Edge function error:', fnError);
-      // Email record is still saved even if send fails
-    } else if (sendResult?.resendId) {
-      // Update the email record with Resend's ID
-      await supabase
-        .from('invoice_emails')
-        .update({ resend_email_id: sendResult.resendId })
-        .eq('id', emailRecord.id);
-    }
-  } catch (e) {
-    console.error('Failed to invoke send function:', e);
+export async function sendInvoiceEmail(invoiceId, emailId, options) {
+  const { data, error } = await supabase.functions.invoke('send-invoice-email', {
+    body: { invoiceId, emailId, to: options.to, message: options.message },
+  });
+  if (error || !data?.resendId || !data?.record) {
+    const details = await error?.context?.json?.().catch(() => null);
+    throw new Error(details?.error || 'Delivery is unconfirmed. Retry the same attempt.');
   }
-
-  return fromDbEmail(emailRecord);
+  return fromDbEmail(data.record);
 }
-
 
 // ============================================
 // MIGRATION HELPER

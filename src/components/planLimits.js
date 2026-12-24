@@ -1,3 +1,5 @@
+import { supabase } from '../supabaseClient';
+
 // planLimits.js
 // Shared plan limits and enforcement logic for Day One Tools
 // Import this in any component that needs to check/enforce limits
@@ -138,49 +140,14 @@ export function hasDashboardAccess() {
 // Call this on app load and after successful checkout
 export async function fetchAndCachePlan() {
   try {
-    // Get auth token from Supabase localStorage
-    var authKeys = Object.keys(localStorage).filter(function(k) { return k.startsWith('sb-') && k.endsWith('-auth-token'); });
-    if (authKeys.length === 0) return 'free';
-    
-    var session = JSON.parse(localStorage.getItem(authKeys[0]) || '{}');
-    var accessToken = session.access_token;
-    var userId = session.user && session.user.id;
-    if (!accessToken || !userId) return 'free';
-
-    // Extract project ref from auth key name: sb-{projectRef}-auth-token
-    var projectRef = authKeys[0].replace('sb-', '').replace('-auth-token', '');
-
-    // Query Supabase REST API for subscription
-    var response = await fetch(
-      'https://' + projectRef + '.supabase.co/rest/v1/subscriptions?user_id=eq.' + userId + '&select=*',
-      {
-        headers: {
-          'Authorization': 'Bearer ' + accessToken,
-          'apikey': accessToken,
-        },
-      }
-    );
-    
-    if (response.ok) {
-      var data = await response.json();
-      if (data && data.length > 0) {
-        var sub = data[0];
-        // Cache to localStorage for synchronous reads
-        localStorage.setItem('dayonetools_subscription', JSON.stringify({
-          plan: sub.plan,
-          status: sub.status,
-          trial_end: sub.trial_end,
-          current_period_end: sub.current_period_end,
-        }));
-        // Return the effective plan using getCurrentPlan logic
-        return getCurrentPlan();
-      } else {
-        // No subscription row — user hasn't started a trial
-        localStorage.setItem('dayonetools_subscription', JSON.stringify({}));
-        return 'none';
-      }
-    }
-    return getCurrentPlan(); // Fall back to cached
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return 'free';
+    const { data, error } = await supabase.from('subscriptions')
+      .select('plan,status,trial_end,current_period_end,billing_period')
+      .eq('user_id', session.user.id).maybeSingle();
+    if (error) throw error;
+    localStorage.setItem('dayonetools_subscription', JSON.stringify(data || {}));
+    return getCurrentPlan();
   } catch(e) {
     console.error('Error fetching plan:', e);
     return getCurrentPlan(); // Fall back to cached version

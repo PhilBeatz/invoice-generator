@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from './supabaseClient';
 import Header from './components/Header';
 import Footer from './components/Footer';
@@ -14,15 +14,22 @@ import SharedInvoiceView from './components/SharedInvoiceView';
 import UserGuide from './components/UserGuide';
 import PricingPage from './components/PricingPage';
 
+import ResetPassword from './components/ResetPassword';
+import PublicPage from './components/PublicPage';
+import { selectedPlan, signupDestination } from './planSelection';
+
 // Protected route wrapper - defined OUTSIDE App to keep stable React identity
 function ProtectedRoute({ user, authLoading, children }) {
+  const choice = selectedPlan(useLocation().search);
   if (authLoading) return null;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to={'/login' + (choice?.query || '')} replace />;
   return children;
 }
 
 export default function App() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const choice = selectedPlan(location.search);
   const [darkMode, setDarkMode] = useState(() => {
     const saved = localStorage.getItem('dayonetools_darkmode');
     return saved !== null ? JSON.parse(saved) : true;
@@ -47,6 +54,15 @@ export default function App() {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       // Only react to real auth changes, not token refreshes
+      if (event === 'PASSWORD_RECOVERY') {
+        if (session?.user) sessionStorage.setItem('dayone_recovery_user', session.user.id);
+        setUser(session?.user ?? null);
+        userIdRef.current = session?.user?.id || null;
+        setAuthLoading(false);
+        navigate('/reset-password', { replace: true });
+        return;
+      }
+      if (event === 'SIGNED_OUT') sessionStorage.removeItem('dayone_recovery_user');
       if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
         const newUser = session?.user ?? null;
         const newId = newUser?.id || null;
@@ -60,6 +76,10 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, []);
 
+  // Previously issued Stripe sessions return to a hash route.
+  if (location.pathname === '/' && /^#\/dashboard\/(subscription|pricing)(\?|$)/.test(location.hash)) {
+    return <Navigate to={location.hash.slice(1)} replace />;
+  }
   return (
     <Routes>
       {/* Public share route - completely standalone, no header/footer/auth */}
@@ -80,15 +100,19 @@ export default function App() {
               <Route path="/docs" element={<UserGuide darkMode={darkMode} />} />
               <Route path="/industries/*" element={<Navigate to="/" replace />} />
               <Route path="/login" element={
-                user ? <Navigate to="/dashboard" replace /> : <Login darkMode={darkMode} />
+                user ? <Navigate to={signupDestination(choice)} replace /> : <Login choice={choice} darkMode={darkMode} />
               } />
               <Route path="/invoicing/free-trial" element={<Navigate to="/signup" replace />} />
               <Route path="/signup" element={
-                user ? <Navigate to="/dashboard" replace /> : <SignUp darkMode={darkMode} />
+                user ? <Navigate to={signupDestination(choice)} replace /> : <SignUp choice={choice} darkMode={darkMode} />
               } />
               <Route path="/pricing" element={
-                user ? <Navigate to="/dashboard/pricing" replace /> : <PricingPage darkMode={darkMode} onSelectPlan={() => navigate('/signup')} />
+                user ? <Navigate to="/dashboard/pricing" replace /> : <PricingPage darkMode={darkMode} onSelectPlan={(plan, billing) => navigate(`/signup?plan=${plan}&billing=${billing}`)} />
               } />
+              <Route path="/privacy" element={<PublicPage page="privacy" darkMode={darkMode} />} />
+              <Route path="/terms" element={<PublicPage page="terms" darkMode={darkMode} />} />
+              <Route path="/reset-password" element={<ResetPassword user={user} loading={authLoading} darkMode={darkMode} />} />
+              <Route path="*" element={<PublicPage darkMode={darkMode} />} />
               <Route path="/forgot-password" element={<ForgotPassword darkMode={darkMode} />} />
               <Route path="/dashboard/*" element={
                 <ProtectedRoute user={user} authLoading={authLoading}>

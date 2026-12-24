@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 
+import { useLocation } from 'react-router-dom';
+import { selectedPlan } from '../planSelection';
+
 var PLANS = {
   solo: {
     name: 'Solo',
@@ -45,7 +48,8 @@ var PLANS = {
 
 // currentPlan: 'none' (no trial started), 'trial' (in trial), 'trial_expired', 'solo', 'pro'
 export default function PricingPage({ darkMode = true, currentPlan = 'none', trialDaysLeft = 0, onSelectPlan }) {
-  var [billing, setBilling] = useState('monthly');
+  const choice = selectedPlan(useLocation().search);
+  var [billing, setBilling] = useState(choice?.billing || 'monthly');
   var [showComparison, setShowComparison] = useState(false);
 
   var C = {
@@ -77,6 +81,7 @@ export default function PricingPage({ darkMode = true, currentPlan = 'none', tri
     React.createElement('div', { style: { textAlign: 'center', marginBottom: '32px' } },
       React.createElement('h1', { style: { fontSize: '32px', fontWeight: '800', color: C.text, margin: '0 0 8px' } }, 'Simple, transparent pricing'),
       React.createElement('p', { style: { fontSize: '16px', color: C.tm, margin: '0 0 24px', maxWidth: '500px', marginLeft: 'auto', marginRight: 'auto' } }, headerMsg),
+      choice && React.createElement('p', { style: { color: C.text, marginBottom: 16 } }, 'Selected plan: ' + PLANS[choice.plan].name + ' · ' + billing + ' billing'),
       // Billing toggle
       React.createElement('div', { style: { display: 'inline-flex', background: C.bgCard, border: '1px solid ' + C.bdr, borderRadius: '8px', padding: '4px' } },
         ['monthly', 'yearly'].map(function(b) {
@@ -153,7 +158,7 @@ export default function PricingPage({ darkMode = true, currentPlan = 'none', tri
                   }
                 }, (isTrialing || isExpired ? 'Subscribe to ' : 'Get ') + plan.name + ' (' + (billing === 'monthly' ? 'Monthly' : 'Yearly') + ')'),
             // Trial note under CTA
-            !isCurrent && isTrialing && React.createElement('p', { style: { fontSize: '11px', color: C.tm, textAlign: 'center', marginTop: '8px' } }, 'You won\u0027t be charged until your trial ends')
+            !isCurrent && isTrialing && React.createElement('p', { style: { fontSize: '11px', color: C.tm, textAlign: 'center', marginTop: '8px' } }, 'Review your price and first charge at checkout.')
           )
         );
       })

@@ -56,7 +56,7 @@ function getPlanFromPriceId(priceId: string): string {
   ) {
     return "pro";
   }
-  return "solo"; // default fallback
+  throw new Error("Unrecognized Stripe price");
 }
 
 function getBillingFromPriceId(priceId: string): string {
@@ -69,192 +69,78 @@ function getBillingFromPriceId(priceId: string): string {
   return "monthly";
 }
 
-async function upsertSubscription(subscription: Stripe.Subscription) {
-  const userId =
-    subscription.metadata?.supabase_user_id ||
-    (typeof subscription.customer === "string"
-      ? await getUserIdFromCustomer(subscription.customer)
-      : null);
-
-  if (!userId) {
-    console.error("No user ID found for subscription:", subscription.id);
-    return;
+function subscriptionId(event: Stripe.Event) {
+  switch (event.type) {
+    case "checkout.session.completed":
+    case "invoice.payment_failed":
+    case "invoice.payment_succeeded": {
+      const sub = event.data.object.subscription;
+      return typeof sub === "string" ? sub : sub?.id;
+    }
+    case "customer.subscription.created":
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted":
+      return event.data.object.id;
+    default:
+      return null;
   }
-
-  const priceId = subscription.items.data[0]?.price?.id || "";
-  const plan = subscription.metadata?.plan || getPlanFromPriceId(priceId);
-  const billing = subscription.metadata?.billing || getBillingFromPriceId(priceId);
-  const customerId =
-    typeof subscription.customer === "string"
-      ? subscription.customer
-      : subscription.customer.id;
-
-  const subData = {
-    user_id: userId,
-    plan,
-    status: mapStatus(subscription.status),
-    stripe_customer_id: customerId,
-    stripe_subscription_id: subscription.id,
-    stripe_price_id: priceId,
-    billing_period: billing,
-    current_period_end: new Date(
-      subscription.current_period_end * 1000
-    ).toISOString(),
-    trial_end: subscription.trial_end
-      ? new Date(subscription.trial_end * 1000).toISOString()
-      : null,
-    updated_at: new Date().toISOString(),
-  };
-
-  // Upsert: update if exists for this user, insert if not
-  const { data: existing } = await supabaseAdmin
-    .from("subscriptions")
-    .select("id")
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (existing) {
-    const { error } = await supabaseAdmin
-      .from("subscriptions")
-      .update(subData)
-      .eq("user_id", userId);
-    if (error) console.error("Error updating subscription:", error);
-  } else {
-    const { error } = await supabaseAdmin
-      .from("subscriptions")
-      .insert({ ...subData, created_at: new Date().toISOString() });
-    if (error) console.error("Error inserting subscription:", error);
-  }
-
-  console.log(
-    `Subscription ${subscription.id} synced: plan=${plan}, status=${subscription.status}`
-  );
 }
 
-async function getUserIdFromCustomer(
-  customerId: string
-): Promise<string | null> {
-  // Check subscriptions table for existing mapping
-  const { data } = await supabaseAdmin
-    .from("subscriptions")
-    .select("user_id")
-    .eq("stripe_customer_id", customerId)
-    .maybeSingle();
-
-  if (data?.user_id) return data.user_id;
-
-  // Fallback: check Stripe customer metadata
-  try {
-    const customer = await stripe.customers.retrieve(customerId);
-    if (!customer.deleted && customer.metadata?.supabase_user_id) {
-      return customer.metadata.supabase_user_id;
-    }
-  } catch (e) {
-    console.error("Error fetching customer:", e);
+async function syncEvent(event: Stripe.Event, id: string) {
+  // Retrieve current Stripe state even when a notification arrives late.
+  const sub = await stripe.subscriptions.retrieve(id);
+  const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+  let userId = sub.metadata.supabase_user_id;
+  if (!userId && event.type === "checkout.session.completed") {
+    userId = event.data.object.metadata?.supabase_user_id || "";
   }
-
-  return null;
+  if (!userId) {
+    const { data, error } = await supabaseAdmin.from("subscriptions")
+      .select("user_id").eq("stripe_customer_id", customerId).maybeSingle();
+    if (error) throw error;
+    userId = data?.user_id;
+    if (!userId) {
+      const customer = await stripe.customers.retrieve(customerId);
+      if (!customer.deleted) userId = customer.metadata.supabase_user_id;
+    }
+  }
+  if (!userId) throw new Error("Missing customer ownership mapping");
+  const priceId = sub.items.data[0]?.price.id;
+  const { error } = await supabaseAdmin.rpc("apply_stripe_event", {
+    p_event_id: event.id,
+    p_event_created: event.created,
+    p_subscription_created: sub.created,
+    p_data: {
+      user_id: userId, plan: getPlanFromPriceId(priceId), status: mapStatus(sub.status),
+      stripe_customer_id: customerId, stripe_subscription_id: sub.id,
+      stripe_price_id: priceId, billing_period: getBillingFromPriceId(priceId),
+      current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
+      trial_end: sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null,
+    },
+  });
+  if (error) throw error;
 }
 
 Deno.serve(async (req) => {
-  const body = await req.text();
   const signature = req.headers.get("stripe-signature");
-
-  if (!signature) {
-    return new Response("Missing signature", { status: 400 });
-  }
-
+  if (!signature) return new Response("Missing signature", { status: 400 });
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
-  } catch (err) {
-    console.error("Webhook signature verification failed:", err.message);
-    return new Response(`Webhook Error: ${err.message}`, { status: 400 });
+    event = await stripe.webhooks.constructEventAsync(await req.text(), signature, webhookSecret);
+  } catch {
+    return new Response("Invalid signature", { status: 400 });
   }
-
-  console.log(`Received event: ${event.type}`);
-
-  switch (event.type) {
-    case "checkout.session.completed": {
-      const session = event.data.object as Stripe.Checkout.Session;
-      if (session.subscription) {
-        const subscription = await stripe.subscriptions.retrieve(
-          session.subscription as string
-        );
-        // Copy metadata from checkout session to subscription if missing
-        if (
-          !subscription.metadata?.supabase_user_id &&
-          session.metadata?.supabase_user_id
-        ) {
-          await stripe.subscriptions.update(subscription.id, {
-            metadata: session.metadata,
-          });
-          subscription.metadata = {
-            ...subscription.metadata,
-            ...session.metadata,
-          };
-        }
-        await upsertSubscription(subscription);
-      }
-      break;
+  try {
+    const id = subscriptionId(event);
+    if (id) {
+      const { data, error } = await supabaseAdmin.from("stripe_processed_events")
+        .select("event_id").eq("event_id", event.id).maybeSingle();
+      if (error) throw error;
+      if (!data) await syncEvent(event, id);
     }
-
-    case "customer.subscription.created":
-    case "customer.subscription.updated": {
-      const subscription = event.data.object as Stripe.Subscription;
-      await upsertSubscription(subscription);
-      break;
-    }
-
-    case "customer.subscription.deleted": {
-      const subscription = event.data.object as Stripe.Subscription;
-      // Mark as canceled in our database
-      const userId =
-        subscription.metadata?.supabase_user_id ||
-        (typeof subscription.customer === "string"
-          ? await getUserIdFromCustomer(subscription.customer)
-          : null);
-
-      if (userId) {
-        await supabaseAdmin
-          .from("subscriptions")
-          .update({
-            status: "canceled",
-            updated_at: new Date().toISOString(),
-          })
-          .eq("user_id", userId);
-        console.log(`Subscription canceled for user: ${userId}`);
-      }
-      break;
-    }
-
-    case "invoice.payment_failed": {
-      const invoice = event.data.object as Stripe.Invoice;
-      if (invoice.subscription) {
-        const subscription = await stripe.subscriptions.retrieve(
-          invoice.subscription as string
-        );
-        await upsertSubscription(subscription);
-      }
-      break;
-    }
-
-    case "invoice.payment_succeeded": {
-      const invoice = event.data.object as Stripe.Invoice;
-      if (invoice.subscription) {
-        const subscription = await stripe.subscriptions.retrieve(
-          invoice.subscription as string
-        );
-        await upsertSubscription(subscription);
-      }
-      break;
-    }
-
-    default:
-      console.log(`Unhandled event type: ${event.type}`);
+    return Response.json({ received: true });
+  } catch (error) {
+    console.error("stripe_sync_failed", { eventId: event.id, eventType: event.type, error: String(error) });
+    return new Response("Subscription sync pending retry", { status: 503 });
   }
-
-  return new Response(JSON.stringify({ received: true }), {
-    headers: { "Content-Type": "application/json" },
-  });
 });

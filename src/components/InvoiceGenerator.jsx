@@ -1482,7 +1482,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
               </div>
             </div>
             
-            <div style={{ display: 'flex', borderBottom: `1px solid ${colors.border}`, padding: '12px 16px', gap: '6px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', background: colors.bgInput }}>
+            <div style={{ display: 'flex', borderBottom: `1px solid ${colors.border}`, padding: '12px 16px', gap: '6px', flexWrap: isMobile ? 'wrap' : 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch', background: colors.bgInput }}>
               {tabs.map(tab => (
                 <button 
                   key={tab.id} 
