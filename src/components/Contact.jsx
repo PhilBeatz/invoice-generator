@@ -215,8 +215,8 @@ export default function Contact({ darkMode = true }) {
                 <form onSubmit={handleSubmit}>
                   <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
                     <div>
-                      <label style={labelStyle}>Name (Optional)</label>
-                      <input 
+                      <label htmlFor="contact-name" style={labelStyle}>Name (Optional)</label>
+                      <input id="contact-name" autoComplete="name"
                         type="text"
                         style={inputStyle}
                         placeholder="Your name"
@@ -225,10 +225,10 @@ export default function Contact({ darkMode = true }) {
                       />
                     </div>
                     <div>
-                      <label style={labelStyle}>
+                      <label htmlFor="contact-email" style={labelStyle}>
                         Email <span style={{ color: colors.red }}>*</span>
                       </label>
-                      <input 
+                      <input id="contact-email" autoComplete="email"
                         type="email"
                         required
                         style={inputStyle}
@@ -240,10 +240,10 @@ export default function Contact({ darkMode = true }) {
                   </div>
 
                   <div style={{ marginBottom: '16px' }}>
-                    <label style={labelStyle}>
+                    <label htmlFor="contact-category" style={labelStyle}>
                       Category <span style={{ color: colors.red }}>*</span>
                     </label>
-                    <select 
+                    <select id="contact-category"
                       required
                       style={{ ...inputStyle, cursor: 'pointer' }}
                       value={formData.category}
@@ -259,10 +259,10 @@ export default function Contact({ darkMode = true }) {
                   </div>
 
                   <div style={{ marginBottom: '16px' }}>
-                    <label style={labelStyle}>
+                    <label htmlFor="contact-subject" style={labelStyle}>
                       Subject <span style={{ color: colors.red }}>*</span>
                     </label>
-                    <input 
+                    <input id="contact-subject"
                       type="text"
                       required
                       minLength={5}
@@ -275,10 +275,10 @@ export default function Contact({ darkMode = true }) {
                   </div>
 
                   <div style={{ marginBottom: '24px' }}>
-                    <label style={labelStyle}>
+                    <label htmlFor="contact-message" style={labelStyle}>
                       Message <span style={{ color: colors.red }}>*</span>
                     </label>
-                    <textarea 
+                    <textarea id="contact-message"
                       required
                       minLength={20}
                       maxLength={5000}

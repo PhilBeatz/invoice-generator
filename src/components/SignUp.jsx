@@ -288,10 +288,10 @@ export default function SignUp({ darkMode = true, choice }) {
         <form onSubmit={handleSignUp}>
           {/* Full Name */}
           <div style={{ marginBottom: '16px' }}>
-            <label style={labelStyle}>Full Name</label>
+            <label htmlFor="signup-name" style={labelStyle}>Full Name</label>
             <div style={{ position: 'relative' }}>
               <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: colors.textMuted, fontSize: '15px' }}>👤</span>
-              <input
+              <input id="signup-name" autoComplete="name"
                 type="text"
                 placeholder="Enter your name"
                 value={fullName}
@@ -306,10 +306,10 @@ export default function SignUp({ darkMode = true, choice }) {
 
           {/* Email */}
           <div style={{ marginBottom: '16px' }}>
-            <label style={labelStyle}>Email</label>
+            <label htmlFor="signup-email" style={labelStyle}>Email</label>
             <div style={{ position: 'relative' }}>
               <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: colors.textMuted, fontSize: '15px' }}>✉️</span>
-              <input
+              <input id="signup-email" autoComplete="username"
                 type="email"
                 placeholder="Enter Email"
                 value={email}
@@ -324,10 +324,10 @@ export default function SignUp({ darkMode = true, choice }) {
 
           {/* Password */}
           <div style={{ marginBottom: '8px' }}>
-            <label style={labelStyle}>Password</label>
+            <label htmlFor="signup-password" style={labelStyle}>Password</label>
             <div style={{ position: 'relative' }}>
               <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: colors.textMuted, fontSize: '15px' }}>🔒</span>
-              <input
+              <input id="signup-password" autoComplete="new-password"
                 type={showPassword ? 'text' : 'password'}
                 placeholder="Create a password"
                 value={password}
@@ -380,10 +380,10 @@ export default function SignUp({ darkMode = true, choice }) {
 
           {/* Confirm Password */}
           <div style={{ marginBottom: '24px' }}>
-            <label style={labelStyle}>Confirm Password</label>
+            <label htmlFor="signup-confirm-password" style={labelStyle}>Confirm Password</label>
             <div style={{ position: 'relative' }}>
               <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: colors.textMuted, fontSize: '15px' }}>🔒</span>
-              <input
+              <input id="signup-confirm-password" autoComplete="new-password"
                 type={showPassword ? 'text' : 'password'}
                 placeholder="Confirm your password"
                 value={confirmPassword}

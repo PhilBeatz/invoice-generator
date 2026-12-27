@@ -187,10 +187,10 @@ export default function Login({ darkMode = true, choice }) {
         <form onSubmit={handleLogin}>
           {/* Email */}
           <div style={{ marginBottom: '16px' }}>
-            <label style={labelStyle}>Email</label>
+            <label htmlFor="login-email" style={labelStyle}>Email</label>
             <div style={{ position: 'relative' }}>
               <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: colors.textMuted, fontSize: '15px' }}>✉️</span>
-              <input
+              <input id="login-email" autoComplete="username"
                 type="email"
                 placeholder="Enter Email"
                 value={email}
@@ -205,10 +205,10 @@ export default function Login({ darkMode = true, choice }) {
 
           {/* Password */}
           <div style={{ marginBottom: '8px' }}>
-            <label style={labelStyle}>Password</label>
+            <label htmlFor="login-password" style={labelStyle}>Password</label>
             <div style={{ position: 'relative' }}>
               <span style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: colors.textMuted, fontSize: '15px' }}>🔒</span>
-              <input
+              <input id="login-password" autoComplete="current-password"
                 type={showPassword ? 'text' : 'password'}
                 placeholder="Enter password"
                 value={password}
