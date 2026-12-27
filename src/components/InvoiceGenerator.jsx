@@ -185,7 +185,7 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
     try { return editId ? null : localStorage.getItem(logoKey) || (!inDashboard && localStorage.getItem('dayonetools_logo_draft')) || null; } catch { return null; }
   });
   const [draftNotice, setDraftNotice] = useState('');
-  const [validationErrors, setValidationErrors] = useState([]);
+  const [showErrors, setShowErrors] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -347,7 +347,7 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
     setInvoice({ ...defaultInvoice, issueDate: new Date().toISOString().slice(0, 10) });
     setLogoPreview(null);
     setShowPreview(false);
-    setValidationErrors([]);
+    setShowErrors(false);
     setShowPostDownloadNudge(false);
   }
 
@@ -389,11 +389,9 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
   const currencySymbol = currencies.find(c => c.code === invoice.currency)?.symbol || '$';
   const templateStyles = getTemplateStyles(selectedTemplate);
   const updateField = (field, value) => {
-    setValidationErrors([]);
     setInvoice(prev => ({ ...prev, [field]: value }));
   };
   const updateItem = (id, field, value) => {
-    setValidationErrors([]);
     setInvoice(prev => ({ ...prev, items: prev.items.map(item => item.id === id ? { ...item, [field]: value } : item) }));
   };
   function addItem() {
@@ -607,37 +605,35 @@ export default function InvoiceGenerator({ darkMode = true, inDashboard = false,
     return html;
   };
 
-  // Validation function used by both downloadPDF and saveInvoiceAndNavigate
-  const validateInvoice = () => {
-    const errors = [];
-    
-    // Company/Business validation
-    if (!invoice.businessName?.trim()) {
-      errors.push('Business/Company name is required');
-    }
-    
-    // Customer validation
-    if (!invoice.customerName?.trim()) {
-      errors.push('Customer name is required');
-    }
-    
-    invoice.items.forEach((item, i) => {
-      const hourly = invoice.invoiceMode === 'hours';
-      if (!item.description?.trim()) errors.push(`Enter a description for line ${i + 1}.`);
-      if (!(Number(hourly ? item.hours : item.quantity) > 0)) errors.push(`Enter a positive ${hourly ? 'hour count' : 'quantity'} for line ${i + 1}.`);
-      if (!(Number(hourly ? item.rate : item.price) > 0)) errors.push(`Enter a positive ${hourly ? 'hourly rate' : 'unit price'} for line ${i + 1}.`);
-    });
-    return errors;
-  };
+  const errors = {};
+  if (!invoice.businessName?.trim()) errors['invoice-from'] = 'Enter your business name in From.';
+  if (!invoice.customerName?.trim()) errors['invoice-bill-to'] = 'Enter a customer name in Bill to.';
+  const hourly = invoice.invoiceMode === 'hours';
+  invoice.items.forEach((item, i) => {
+    const line = 'Line ' + (i + 1) + ' · ';
+    const prefix = 'line-' + i + '-';
+    if (!item.description?.trim()) errors[prefix + 'description'] = line + (hourly ? 'Service' : 'Description') + ' is required.';
+    if (!(Number(hourly ? item.hours : item.quantity) > 0))
+      errors[prefix + 'units'] = line + (hourly ? 'Hours' : 'Quantity') + ' must be greater than zero.';
+    if (!(Number(hourly ? item.rate : item.price) > 0))
+      errors[prefix + 'price'] = line + (hourly ? 'Hourly rate' : 'Unit price') + ' must be greater than zero.';
+  });
+
+  function readyToSubmit() {
+    if (!Object.keys(errors).length) return true;
+    setShowErrors(true);
+    setShowPreview(false);
+    requestAnimationFrame(() => document.getElementById('invoice-errors')?.focus());
+    return false;
+  }
+
+  function reviewInvoice() {
+    setShowPreview(true);
+    requestAnimationFrame(() => document.getElementById('invoice-preview-title')?.focus());
+  }
 
   const downloadPDF = () => {
-    const errors = validateInvoice();
-    setValidationErrors(errors);
-    if (errors.length) {
-      setShowPreview(false);
-      requestAnimationFrame(() => document.getElementById('invoice-errors')?.focus());
-      return;
-    }
+    if (!readyToSubmit()) return;
 
     // Use template styles and translations for dashboard users
     const ts = inDashboard ? templateStyles : getTemplateStyles('regular');
@@ -887,12 +883,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
 
   // Save invoice to Supabase and navigate to detail page (for dashboard)
   const saveInvoiceAndNavigate = async () => {
-    // Validate before saving
-    const errors = validateInvoice();
-    if (errors.length > 0) {
-      alert('Please complete the following:\n\n• ' + errors.join('\n• '));
-      return;
-    }
+    if (!readyToSubmit()) return;
 
     if (!user) {
       alert('You must be logged in to save invoices.');
@@ -947,11 +938,11 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
   }
 
   const showEditPanel = !isMobile || !showPreview;
-  const showPreviewPanel = !isMobile || showPreview;
+  const showPreviewPanel = isMobile ? showPreview : livePreviewEnabled;
 
   return (
     <div style={{ '--invoice-text': colors.text, '--invoice-input': colors.bgInput, '--invoice-border': colors.border,
-      '--invoice-link': darkMode ? '#93c5fd' : '#1d4ed8', background: colors.bg, fontFamily: "'Inter', sans-serif", paddingBottom: '40px' }}>
+      '--invoice-error': darkMode ? '#fda4af' : '#a11230', '--invoice-link': darkMode ? '#93c5fd' : '#1d4ed8', background: colors.bg, fontFamily: "'Inter', sans-serif", paddingBottom: '40px' }}>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
         * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -1133,6 +1124,10 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
           </div>
           
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {!isMobile && <button type="button" className="invoice-text-action"
+              aria-expanded={livePreviewEnabled} onClick={() => setLivePreviewEnabled(enabled => !enabled)}>
+              {livePreviewEnabled ? 'Hide preview' : 'Show preview'}
+            </button>}
             {/* Create/Save Invoice Button */}
             <button
               onClick={saveInvoiceAndNavigate}
@@ -1189,24 +1184,6 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
                   zIndex: 1000,
                   overflow: 'hidden',
                 }}>
-                  {/* Live Preview Toggle */}
-                  <div 
-                    onClick={() => setLivePreviewEnabled(!livePreviewEnabled)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '12px 16px',
-                      cursor: 'pointer',
-                      borderBottom: `1px solid ${colors.border}`,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <span>{livePreviewEnabled ? '✓' : ''}</span>
-                      <span style={{ fontSize: '14px', color: colors.text }}>👁️ Live Preview</span>
-                    </div>
-                  </div>
-                  
                   {/* Template Submenu */}
                   <div>
                     <div 
@@ -1403,17 +1380,24 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
             border: `1px solid ${colors.border}`, 
             overflow: 'visible', 
             width: '100%', 
-            maxWidth: isMobile ? '100%' : '640px', 
+            maxWidth: isMobile || !showPreviewPanel ? '100%' : '640px',
             minWidth: isMobile ? '100%' : '400px', 
             flex: isMobile ? '1 1 100%' : '1 1 600px'
           }}>
-            {validationErrors.length > 0 && <div id="invoice-errors" tabIndex={-1} role="alert" style={{ color: colors.text, padding: 16 }}>
-              <strong>Complete your invoice before exporting</strong>
-              <ul style={{ paddingLeft: 22 }}>{validationErrors.map(error => <li key={error}>{error}</li>)}</ul>
+            {showErrors && Object.keys(errors).length > 0 && <div id="invoice-errors" tabIndex={-1} role="alert" style={{ color: colors.text, padding: 16 }}>
+              <strong>Check these invoice fields</strong>
+              <ul style={{ paddingLeft: 22 }}>{Object.entries(errors).map(([id, message]) => (
+                <li key={id}><a href={'#' + id} style={{ color: 'var(--invoice-link)' }}
+                  onClick={event => { event.preventDefault(); document.getElementById(id)?.focus(); }}>{message}</a></li>
+              ))}</ul>
             </div>}
-            <InvoiceBasics invoice={invoice} updateField={updateField} updateItem={updateItem} addItem={addItem}
+            <InvoiceBasics invoice={invoice} errors={showErrors ? errors : {}} updateField={updateField} updateItem={updateItem} addItem={addItem}
               removeItem={removeItem} changeMode={changeMode} chooseCustomer={() => setShowCustomerModal(true)}
               chooseProducts={() => setShowProductSelectorModal(true)} />
+            {isMobile && <div className="invoice-review">
+              <span>Total <strong>{formatCurrency(total)} {invoice.currency}</strong></span>
+              <button type="button" onClick={reviewInvoice}>Review invoice</button>
+            </div>}
             <div style={{ padding: '0 20px 10px', color: colors.textMuted, fontSize: 13, display: 'flex', gap: 12, alignItems: 'center' }}>
               <span>{draftNotice}</span>{!editId && <button className="invoice-text-action" onClick={startOver}>Start over</button>}
             </div>
@@ -1909,7 +1893,7 @@ ${invoice.endMessage ? `<div style="margin-top:20px;padding-top:15px;border-top:
             <div style={{ padding: '16px 20px', borderBottom: `1px solid ${colors.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span style={{ fontSize: '16px' }}>📄</span>
-                <span style={{ fontSize: '15px', fontWeight: '600', color: colors.text }}>Invoice Preview</span>
+                <h2 id="invoice-preview-title" tabIndex={-1} style={{ margin: 0, scrollMarginTop: 80, fontSize: '15px', color: colors.text }}>Invoice Preview</h2>
               </div>
               <button onClick={downloadPDF} style={{ padding: '10px 18px', background: colors.accent, color: '#ffffff', border: 'none', borderRadius: '6px', fontWeight: '500', fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
                 Print / Save PDF

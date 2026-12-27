@@ -6,6 +6,8 @@ export default function Header({ darkMode = true, user, supabase }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [productDropdown, setProductDropdown] = useState(false);
   const navigate = useNavigate();
+  const menuButtonRef = useRef(null);
+  const menuRef = useRef(null);
   const dropdownRef = useRef(null);
 
   useEffect(() => {
@@ -30,8 +32,31 @@ export default function Header({ darkMode = true, user, supabase }) {
   }, []);
 
   useEffect(() => {
-    document.body.style.overflow = menuOpen ? 'hidden' : '';
-    return () => { document.body.style.overflow = ''; };
+    if (!menuOpen) return;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKey = event => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+      if (event.key === 'Tab') {
+        const links = menuRef.current?.querySelectorAll('a, button');
+        const last = links?.[links.length - 1];
+        if (event.shiftKey && document.activeElement === menuButtonRef.current) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          menuButtonRef.current?.focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = originalOverflow;
+    };
   }, [menuOpen]);
 
   const handleLogout = async () => {
@@ -156,7 +181,10 @@ export default function Header({ darkMode = true, user, supabase }) {
         {isMobile && (
           <button
             onClick={() => setMenuOpen(!menuOpen)}
-            aria-label="Toggle menu"
+            ref={menuButtonRef}
+            aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={menuOpen}
+            aria-controls={menuOpen ? 'mobile-navigation' : undefined}
             style={{
               background: 'transparent', border: 'none', cursor: 'pointer', padding: '8px',
               display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center',
@@ -183,7 +211,7 @@ export default function Header({ darkMode = true, user, supabase }) {
 
       {/* Mobile menu overlay */}
       {isMobile && menuOpen && (
-        <div style={{
+        <nav ref={menuRef} id="mobile-navigation" aria-label="Site navigation" style={{
           position: 'fixed', top: '60px', left: 0, right: 0, bottom: 0,
           background: colors.bg, zIndex: 99,
           display: 'flex', flexDirection: 'column',
@@ -254,7 +282,7 @@ export default function Header({ darkMode = true, user, supabase }) {
               </>
             )}
           </div>
-        </div>
+        </nav>
       )}
     </div>
   );
